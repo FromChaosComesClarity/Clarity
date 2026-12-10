@@ -355,6 +355,32 @@ const RECIPES = [
         data: null,
     },
     {
+        id: 'daggerfallunity',
+        title: 'Daggerfall Unity',
+        kind: 'Custom engine',
+        game: 'The Elder Scrolls II: Daggerfall',
+        blurb: 'The whole of 1996\u2019s Daggerfall rebuilt in Unity: the bugs fixed, the controls modern, mods welcome. Native on Linux.',
+        source: {
+            name: 'GitHub, Interkarma/daggerfall-unity',
+            url: 'https://github.com/Interkarma/daggerfall-unity/releases/latest',
+            hint: 'On the Releases page, download the Linux build. It is named like dfu_linux_64bit-v1.1.1.zip.',
+        },
+        /*
+         * ⚠️ Not GOG's "Daggerfall Unity - GOG Cut". GOG delisted it in February 2025 and the
+         * project disowned it, out of date and built without them. This is the release the
+         * project itself publishes, native, with Daggerfall's own data from the copy you
+         * own (free on GOG). Linux only: the Windows zips are refused by name, because a
+         * native build has no reason to go through Proton.
+         */
+        archive: /^dfu[_-]linux.*\.zip$/i,
+        samples: ['dfu_linux_64bit-v1.1.1.zip'],
+        dirName: 'Daggerfall Unity',
+        entry: { exe: /^DaggerfallUnity\.x86_64$/i, platform: 'linux' },
+        data: 'daggerfall',
+        // arena2 is linked beside the executable, so the folder to name is the install itself.
+        afterInstall: (exeDir) => daggerfallUnityPath(exeDir),
+    },
+    {
         id: 'swos2020',
         title: 'SWOS 2020',
         kind: 'Fan game',
@@ -537,9 +563,9 @@ const DATA_SPECS = {
         // case-insensitive on both sides and the links we create use the lowercase
         // names the engines actually ask for.
         dirs: [
-            { name: 'id1',      probe: /^pak0\.pak$/i, required: true },
-            { name: 'hipnotic', probe: /^pak0\.pak$/i },   // Scourge of Armagon
-            { name: 'rogue',    probe: /^pak0\.pak$/i },   // Dissolution of Eternity
+            { name: 'id1',      probe: /^pak0\.pak$/i, take: /\.pak$/i, required: true },
+            { name: 'hipnotic', probe: /^pak0\.pak$/i, take: /\.pak$/i },   // Scourge of Armagon
+            { name: 'rogue',    probe: /^pak0\.pak$/i, take: /\.pak$/i },   // Dissolution of Eternity
         ],
         // Narrow the candidates by name, then confirm by probing. Quake Enhanced is
         // excluded on purpose: it is the KEX remaster and its data is not id1 paks.
@@ -565,6 +591,17 @@ const DATA_SPECS = {
             subdir: 'music',
             match: /^track\d+\.ogg$/i,
         }],
+    },
+
+    // Daggerfall Unity reads the original game's arena2 folder and nothing else of it. GOG's
+    // release keeps arena2 at the top of the install; ARCH3D.BSA is the proving file because
+    // every complete copy has it and no other game's folder does.
+    daggerfall: {
+        label: 'The Elder Scrolls II: Daggerfall',
+        dirs: [{ name: 'arena2', probe: /^arch3d\.bsa$/i, required: true }],
+        titles: [/elder scrolls ii\b.*daggerfall/i, /^daggerfall$/i],
+        exclude: [/unity/i],
+        owned: 'You own Daggerfall but it is not installed. Install it first (it is free on GOG) and this will find it automatically.',
     },
 
     // Named by file rather than by folder: every storefront nests the IWAD somewhere
@@ -781,6 +818,41 @@ for (const [id, g] of Object.entries(BUILD_GAMES)) {
 // So every recipe carries `samples`, filenames actually observed from that project,
 // and this asserts each one matches its own recipe and nothing else. Run it whenever a
 // recipe is added or a pattern changed.
+// ── Daggerfall Unity's settings ──────────────────────────────────────────────
+// Started cold, Daggerfall Unity opens a file browser at / and asks for the folder holding
+// arena2. It keeps the answer as MyDaggerfallPath in a settings.ini under Unity's per-game
+// config folder, named after the company and product in its app.info. Measured with the
+// v1.1.1 Linux build: with that one key set it says "Found valid arena2 path" and goes
+// straight to its own start screen.
+//
+// Only that key, and only when it is empty or names a folder with no arena2 in it. A path
+// that works is the player's choice and is left alone; everything else in the file is
+// Daggerfall Unity's own and is never touched.
+const DFU_SETTINGS = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),
+    'unity3d', 'Daggerfall Workshop', 'Daggerfall Unity', 'settings.ini');
+
+function daggerfallUnityPath(gameDir, file = DFU_SETTINGS) {
+    const hasArena2 = (p) => !!p && !!resolveCaseInsensitive(p, 'arena2');
+    try {
+        let text = '';
+        try { text = fs.readFileSync(file, 'utf8'); } catch {}
+        const m = text.match(/^(\s*MyDaggerfallPath\s*=)[ \t]*(.*?)[ \t]*$/m);
+        if (m && hasArena2(m[2].trim())) return { ok: true, kept: m[2].trim() };
+        if (m) {
+            text = text.replace(m[0], `${m[1]} ${gameDir}`);
+        } else if (/^\[Daggerfall\][ \t]*$/m.test(text)) {
+            text = text.replace(/^\[Daggerfall\][ \t]*$/m, (h) => `${h}\nMyDaggerfallPath = ${gameDir}`);
+        } else {
+            text = `[Daggerfall]\nMyDaggerfallPath = ${gameDir}\n` + (text ? `\n${text}` : '');
+        }
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, text);
+        return { ok: true, set: gameDir };
+    } catch (e) {
+        return { ok: false, error: `Installed, but Daggerfall Unity could not be told where the game is: ${e.message}` };
+    }
+}
+
 function selfCheck() {
     const problems = [];
     for (const r of RECIPES) {
@@ -1212,12 +1284,15 @@ function findDataDir(root, spec, maxDepth = 4) {
 
 // Reproduce a directory tree: symlink each entry, or copy it when the source is the
 // user's own folder and might not stay where it is.
-function mirrorTree(src, dst, copy) {
+// `keepNames` keeps each entry's own name. The default lowercases, which is what the
+// engines that read a whole data directory ask for; Daggerfall Unity asks for GOG's
+// uppercase names, and on a case-sensitive filesystem a lowercased copy is a missing one.
+function mirrorTree(src, dst, copy, { keepNames = false } = {}) {
     fs.mkdirSync(dst, { recursive: true });
     const out = [];
     for (const e of fs.readdirSync(src, { withFileTypes: true })) {
         const from = path.join(src, e.name);
-        const to = path.join(dst, e.name.toLowerCase());
+        const to = path.join(dst, keepNames ? e.name : e.name.toLowerCase());
         try { fs.rmSync(to, { recursive: true, force: true }); } catch {}
         let isDir = e.isDirectory();
         if (e.isSymbolicLink()) { try { isDir = fs.statSync(from).isDirectory(); } catch { continue; } }
@@ -1440,10 +1515,18 @@ function linkGameData(dataId, sourceRoot, targetRoot, extraSource, { copy = fals
             continue;
         }
         const dst = path.join(targetRoot, d.name);   // lowercase: what engines ask for
-        fs.mkdirSync(dst, { recursive: true });
-        for (const f of fs.readdirSync(src)) {
-            if (!/\.pak$/i.test(f)) continue;
-            link(path.join(src, f), path.join(dst, f.toLowerCase()));
+        // `take` narrows it to matching files (Quake's folders hold configs and demos the
+        // engine rewrites, only the paks are data). Without one the folder is taken whole,
+        // subfolders included and under the names it ships with: Daggerfall's arena2 is
+        // 1,474 files and two folders of books and maps, all asked for by name.
+        if (d.take) {
+            fs.mkdirSync(dst, { recursive: true });
+            for (const f of fs.readdirSync(src)) {
+                if (!d.take.test(f)) continue;
+                link(path.join(src, f), path.join(dst, f.toLowerCase()));
+            }
+        } else {
+            mirrorTree(src, dst, copy, { keepNames: true });
         }
         linked.push(d.name);
 
@@ -1581,6 +1664,17 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
         // the top of the archive.
         linked = linkGameData(recipe.data, data.paths || data.path, path.dirname(exe), extra, { copy: !!dataPath });
         if (!linked.ok) return { ok: false, error: linked.error };
+    }
+
+    // A native build unpacked from a zip may arrive without its executable bit.
+    if (recipe.entry.platform === 'linux') { try { fs.chmodSync(exe, 0o755); } catch {} }
+
+    // Anything the engine has to be told before its first start, such as where the game
+    // data is. Its own failure is reported rather than swallowed: an install that opens on
+    // a question the player cannot answer is the fault this step exists to prevent.
+    if (recipe.afterInstall) {
+        const r = recipe.afterInstall(path.dirname(exe));
+        if (r && r.ok === false) return { ok: false, error: r.error };
     }
 
     /*
@@ -2211,7 +2305,7 @@ module.exports = {
     safeTarget, clearTarget,
     writeEngineSearchPaths,
     parseArgs, formatArgs, withIwad, currentIwad, withSoundtrack, currentSoundtrack,
-    listRecipes, getRecipe, detectRecipe, selfCheck,
+    listRecipes, getRecipe, detectRecipe, selfCheck, daggerfallUnityPath,
     resolveGameData, resolveDataFolder, folderSatisfies, resolveExtra, linkGameData, installFromArchive,
     findEntry, flattenSingleRoot, findExtractor,
 };
