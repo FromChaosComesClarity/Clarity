@@ -252,7 +252,7 @@
             <h3>The Search Row</h3>
             <p>Both views share the same search row at the top:</p>
             <ul>
-                <li><strong>Search</strong> &mdash; instant, searches titles as you type.</li>
+                <li><strong>Search</strong> &mdash; instant, searches titles as you type. It searches <strong>your notes</strong> too: type something you wrote and the game turns up, its notes button glowing to say that is where the match was.</li>
                 <li><strong>Category dropdown</strong> &mdash; jump to any store or filter (Steam, GOG, Epic, Flatpak, PICO-8, itch.io, Installed, Favourites, Want to Play&hellip;). Stays in sync with the rail buttons.</li>
                 <li><strong>Sort dropdown</strong> &mdash; A&nbsp;&mdash;&nbsp;Z, Last Played, Favourites First, Want to Play First, Recently Added, Scraped First. Your choice is remembered across restarts. Any sort other than A&mdash;Z hides the &ldquo;Recent Games&rdquo; strip so the whole grid reads in your chosen order.</li>
                 <li><strong>Genre dropdown</strong> &mdash; narrow the view to a real genre: ARPG, CRPG, FPS, Metroidvania, Soulslike, Shmup, Racing&hellip; (see <a href="#man-10">Genres</a>). It combines with everything else, so <em>GOG</em> + <em>CRPG</em> + <em>Installed</em> is one view. The <span class="key">&#10022;</span> button beside it turns whatever genre you are looking at into a playlist that keeps itself up to date.</li>
@@ -263,6 +263,7 @@
             <p>Icons for All Games, Favourites, Want to Play, store filters, playlists, plus Add Game, Connect, the Control Panel and Refresh Library. Filters combine: stores are OR&rsquo;d, qualifiers (Installed, Favs, Want) are AND&rsquo;d.</p>
             <h3>Gallery Cards</h3>
             <p>Each cover carries its information quietly: an <strong>install dot</strong> (green = installed, orange = not), <strong>store badges</strong>, a <span class="key">FREE</span> pill on free-to-play games, hover flags for Favourite / Want / Playlist, and an inline <strong>Play or Install</strong> button. One click opens the gamepage.</p>
+            <p><strong>Notes.</strong> The small page icon beside the install dot opens your notes on that game in a pop-up, over the game&rsquo;s own art: where you left off, the build that works, the mod that fixed the crash. It saves as you type, so there is nothing to press. A game with notes keeps the icon lit, so you can see at a glance which ones you have written about.</p>
             <div class="tip-box"><p><strong>Ken Burns hero:</strong> the gallery header slowly pans across your library&rsquo;s screenshots. If you&rsquo;re on older hardware, turn it off in Control Panel &rarr; Appearance.</p></div>
 
             <!-- ====== SECTION 6 ====== -->
@@ -271,6 +272,8 @@
             <h3>What&rsquo;s On It</h3>
             <ul>
                 <li><strong>Hero art</strong> with the game&rsquo;s logo, store icons and the store/category logo in the corner.</li>
+                <li><strong>Notes</strong> (page icon): the same notes pop-up as the gallery cover, lit when the game has some.</li>
+                <li><strong>Performance overlay</strong> (gauge icon): only there while Control Panel &rarr; Performance Overlay is set to <em>Per Game</em>. Lit means this game starts with MangoHud.</li>
                 <li><strong>Action row:</strong> Favourite, Want to Play, Add to Playlist (and Remove, when it&rsquo;s in one), <strong>Hide</strong> (eye icon &mdash; removes the game from every view; manage hidden games in the Control Panel), Open in Steam, Uninstall, SPLORE (PICO-8), Watch Trailer, and Edit Details.</li>
                 <li><strong>Manuals</strong> (book icon) &mdash; some games, RPGs especially, still expect you to read something, and the file is usually already on your disk. Press the button and Clarity shows what it found:
                   <ul>
@@ -403,6 +406,16 @@
                 <li><strong>GOG&rsquo;s</strong> &mdash; always use the bundled one, even when a native is available.</li>
             </ul>
             <p><strong>To get a native DOSBox</strong>, install <code>dosbox-staging</code> with your package manager &mdash; the card shows the exact command for your distribution, or <code>flatpak install flathub io.github.dosbox-staging</code>, which works anywhere. <code>dosbox</code> and <code>dosbox-x</code> are recognised too. Restart nothing; the card notices it immediately. If you install the Flatpak and a game refuses to start, its folder is probably outside the sandbox &mdash; give it access, or use the packaged build instead.</p>
+
+            <h3>Performance Overlay (MangoHud)</h3>
+            <p>Control Panel &rarr; Desktop &rarr; <strong>Performance Overlay</strong> puts MangoHud&rsquo;s frame rate, frame times and CPU and GPU load over your games. <strong>None</strong>, <strong>All Games</strong>, or <strong>Per Game</strong>, which adds a gauge button to every gamepage so you choose game by game.</p>
+            <p>How it reaches a game depends on who starts it, and the card says what applies to yours:</p>
+            <ul>
+                <li><strong>GOG, Epic, custom installs, PICO-8 and your own launch commands</strong>: Clarity starts these itself and the overlay comes with them. Under gamescope it uses gamescope&rsquo;s own <code>--mangoapp</code>, which draws it properly.</li>
+                <li><strong>Steam</strong>: Steam starts its own games, so the overlay goes into each game&rsquo;s <em>Launch Options</em> in Steam, as <code>mangohud %command%</code>. Steam has to be closed for that, because it writes its settings back when it exits and would throw the change away. While Steam is open the change waits and is applied the moment Steam closes, or press <strong>Close Steam and Apply Now</strong>. Turning it off takes out exactly what was put in, and a game whose launch options already mention MangoHud is yours and is never touched.</li>
+                <li><strong>Flatpak</strong> games need the MangoHud Flatpak extension. <strong>itch.io</strong> games are started by the itch app, which Clarity cannot reach.</li>
+            </ul>
+            <p>MangoHud has to be installed (<code>mangohud</code>). Older 32-bit games, GOG&rsquo;s DOSBox among them, also need its 32-bit build, <code>lib32-mangohud</code> on Arch; without it they run normally with no overlay, and the card tells you so.</p>
 
             <h3>Which Screen Games Open On</h3>
             <p>On a multi-monitor machine games land on whichever screen the desktop calls primary, and most of them offer no way to change that. Control Panel &rarr; <strong>Which Screen Games Open On</strong> lists your monitors by name and size &mdash; a connector called DP-4 tells nobody anything &mdash; and every game opens on the one you pick. <strong>Default</strong> hands the decision back to the desktop.</p>
@@ -537,6 +550,8 @@
             <h2 id="man-19b">19b. Fan Games, Source Ports &amp; Mods</h2>
             <p>Control Panel &rarr; <strong>Fan Games &amp; Source Ports</strong>. A catalogue of things the suite knows how to install from a file you already downloaded &mdash; source ports, custom engines, standalone fan games, mods, and OpenBOR titles. Each entry says where to get the download and what the file is called, because that is the step that actually stops people.</p>
             <p><strong>You bring the port; the suite finds the game data.</strong> A source port without its game data is not a game, and you very likely already own the data in the library the suite is already managing. Install Ironwail and it links Quake&rsquo;s <code>pak</code> files out of your GOG copy; install GZDoom and every Doom IWAD you own turns up beside it. Nothing is copied &mdash; the data stays in one place. If you own it but have not installed it, the entry says so by name; if the files never came from a store at all (arcade ROMs, a folder off an old disc), it asks you to point at them, and copies those, because a folder of yours may be moved or tidied away.</p>
+            <h3>Daggerfall Unity</h3>
+            <p>All of Daggerfall, rebuilt in Unity, the bugs fixed and the controls modern. Download the <strong>Linux</strong> build from the project&rsquo;s own GitHub releases (<code>dfu_linux_64bit-&hellip;zip</code>) and hand it over. The game data comes from <em>The Elder Scrolls II: Daggerfall</em>, free on GOG: install that first and it is found automatically, then Daggerfall Unity is told where it is, so it opens on its own start screen instead of asking you to browse for a folder. The packaged version GOG used to sell, the GOG Cut, is not this: GOG withdrew it in 2025 and the project never stood behind it.</p>
             <h3>Games, not engines</h3>
             <p>Nobody sets out to install GZDoom &mdash; they set out to play Brutal Doom. So mods and Build-engine games are entries in their own right: choosing one installs the engine too if you have not got it, and appears in your library under the game&rsquo;s own name. Blood, Duke Nukem 3D, Shadow Warrior, PowerSlave, Redneck Rampage and both Witchavens are separate entries, listed whether or not you own them, because the catalogue&rsquo;s job is to say what is possible.</p>
             <h3>Choices happen when you press Play</h3>

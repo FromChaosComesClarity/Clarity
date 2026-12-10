@@ -31,6 +31,7 @@ const host = require('./platform/index.js');
 const gameFixes = require('./game-fixes.js');
 // Which of the children spawned below are allowed to outlive the app, and which are not.
 const shutdown = require('./shutdown.js');
+const mangohud = require('./mangohud.js');
 
 // ── Injected context (set by init) ────────────────────────────────────────────
 let configDir, prefixesDir, logDir, binDir, appImageDir, HOME, db, _onProgress, _onLaunchIssue, _onLaunchProgress, _onGameSession;
@@ -1211,6 +1212,19 @@ async function launchGame(gameId, opts = {}) {
     })();
 
     const spawnGame = (cmd, args, o) => {
+        // The performance overlay, when the caller asked for it (opts.mangohud). Applied here
+        // because every branch below ends in this one spawn: Proton, gamescope, a native
+        // build and a native DOSBox alike. See packages/core/mangohud.js.
+        if (opts.mangohud) {
+            const w = mangohud.wrapSpawn({ cmd, args, env: o.env }, o.env || process.env);
+            if (w.cmd !== cmd || w.args !== args || w.env !== o.env) {
+                ({ cmd, args } = w);
+                o = { ...o, env: w.env };
+                console.log(`[launch] MangoHud on${w.args[0] === '--mangoapp' ? ' (gamescope --mangoapp)' : ''}`);
+            } else {
+                console.log('[launch] MangoHud requested but not installed');
+            }
+        }
         let logFd = null;
         if (!onOutput && launchLogPath) {
             try {
@@ -1272,12 +1286,15 @@ async function launchGame(gameId, opts = {}) {
         if (game.store === 'epic') {
             const legendary = findLegendary();
             if (legendary) {
+                // legendary starts the game itself, and hands it our environment on the way.
+                const legEnv = opts.mangohud && mangohud.installed()
+                    ? { ...process.env, ...mangohud.env() } : process.env;
                 if (onOutput) {
-                    const p = spawn(legendary, ['launch', game.app_id], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+                    const p = spawn(legendary, ['launch', game.app_id], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: legEnv });
                     streamOutput(p, `$ ${legendary} launch ${game.app_id}\n`);
                     p.unref();
                 } else {
-                    spawn(legendary, ['launch', game.app_id], { detached: true, stdio: 'ignore' }).unref();
+                    spawn(legendary, ['launch', game.app_id], { detached: true, stdio: 'ignore', env: legEnv }).unref();
                 }
                 return { ok: true, method: 'legendary' };
             }
@@ -1359,6 +1376,12 @@ async function launchGame(gameId, opts = {}) {
     if (isWitcher1EnhancedEdition(game) && installPath) {
         try { await applyWitcher1EnhancedEditionFix(installPath, prefix, proton); }
         catch (e) { console.error('[launch] The Witcher EE fix failed:', e.message); }
+    }
+
+    // OpenMW reads its content list from the prefix's My Games folder before anything else.
+    if (isGogOpenMW(game) && installPath) {
+        try { applyOpenMWFix(installPath, prefix); }
+        catch (e) { console.error('[launch] OpenMW fix failed:', e.message); }
     }
 
     // Same place, same reason: both faults have to be settled before the game looks.
@@ -1974,6 +1997,20 @@ function applyGogSupportFiles(installPath, appId) {
 //     so even a game that did start would be plain New Vegas.
 const FNC_APP_ID = '1168267909';
 
+// Every real user directory in a prefix: Proton runs games as `steamuser`, while a prefix
+// built by bare wine uses the unix login name. A prefix not built yet gets steamuser,
+// which is what Proton is about to create.
+function prefixUserDirs(prefix) {
+    const usersRoot = path.join(prefix, 'drive_c', 'users');
+    let dirs = [];
+    try {
+        dirs = fs.readdirSync(usersRoot, { withFileTypes: true })
+            .filter(e => e.isDirectory() && e.name !== 'Public')
+            .map(e => path.join(usersRoot, e.name));
+    } catch {}
+    return dirs.length ? dirs : [path.join(usersRoot, 'steamuser')];
+}
+
 // gog-support/<appId>/<source> → <windows user dir>/<destination>, mirroring the
 // supportData actions in goggame-1168267909.script.
 const FNC_SUPPORT_FILES = [
@@ -1990,20 +2027,10 @@ async function applyFalloutNewCaliforniaFix(installPath, prefix, proton) {
     const support = path.join(installPath, 'gog-support', FNC_APP_ID);
     if (!fs.existsSync(support)) return;   // not the GOG build these fixes describe
 
-    // Seed config into every real user directory in the prefix: Proton runs games as
-    // `steamuser`, while a prefix built by bare wine uses the unix login name. Only files
-    // that are genuinely absent get written, after the first run these hold the player's
-    // own settings, and re-copying them every launch would reset the game each time.
-    const usersRoot = path.join(prefix, 'drive_c', 'users');
-    let userDirs = [];
-    try {
-        userDirs = fs.readdirSync(usersRoot, { withFileTypes: true })
-            .filter(e => e.isDirectory() && e.name !== 'Public')
-            .map(e => path.join(usersRoot, e.name));
-    } catch {}
-    if (!userDirs.length) userDirs = [path.join(usersRoot, 'steamuser')];
-
-    for (const userDir of userDirs) {
+    // Seed config into every real user directory in the prefix. Only files that are
+    // genuinely absent get written, after the first run these hold the player's own
+    // settings, and re-copying them every launch would reset the game each time.
+    for (const userDir of prefixUserDirs(prefix)) {
         for (const [from, to] of FNC_SUPPORT_FILES) {
             const src = path.join(support, ...from.split('/'));
             const dst = path.join(userDir, ...to.split('/'));
@@ -2063,6 +2090,51 @@ async function applyFalloutNewCaliforniaFix(installPath, prefix, proton) {
         proc.on('close', () => { clearTimeout(timer); finish(); });
         proc.on('error', () => { clearTimeout(timer); finish(); });
     });
+}
+
+// ── OpenMW (GOG) ─────────────────────────────────────────────────────────────
+// GOG sells OpenMW as its own product beside Morrowind, the engine plus a complete copy of
+// the game in BaseGame/. Pressed Play, it opened nothing at all, and its log said why:
+// "No content file given (esm/esp, nor omwgame/omwaddon). Aborting...".
+//
+// The content list lives in openmw.cfg, and the one that matters is the player's own in
+// Documents\My Games\OpenMW. GOG ships it, Morrowind, Tribunal and Bloodmoon already
+// listed and the data path pointing at BaseGame, in gog-support/<id>/config, and the
+// first action of goggame-1632787758.script copies that folder into place. Galaxy runs the
+// script. gogdl downloads the files and nothing else, so OpenMW started with an empty
+// user folder of its own making, found no game to load, and quit.
+//
+// The folder is put in place at launch, file by file and only where a file is missing:
+// once OpenMW has run, settings.cfg and the rest are the player's, and GOG's copy would
+// reset them. GOG's Tamriel Rebuilt is built on OpenMW too and is not affected: its
+// openmw.cfg points at a Config folder inside the game's own directory, which ships full.
+const OPENMW_APP_ID = '1632787758';
+
+function isGogOpenMW(game) {
+    return (game?.store || '').toLowerCase() === 'gog' && String(game?.app_id) === OPENMW_APP_ID;
+}
+
+function applyOpenMWFix(installPath, prefix) {
+    const support = path.join(installPath, 'gog-support', OPENMW_APP_ID, 'config');
+    let files = [];
+    try { files = fs.readdirSync(support, { withFileTypes: true }).filter(e => e.isFile()).map(e => e.name); }
+    catch { return 0; }   // not the GOG build this describes
+    let copied = 0;
+    for (const userDir of prefixUserDirs(prefix)) {
+        const dest = path.join(userDir, 'Documents', 'My Games', 'OpenMW');
+        for (const name of files) {
+            const dst = path.join(dest, name);
+            if (fs.existsSync(dst)) continue;
+            try {
+                fs.mkdirSync(dest, { recursive: true });
+                fs.copyFileSync(path.join(support, name), dst);
+                fs.chmodSync(dst, 0o644);   // OpenMW rewrites settings.cfg and the storage files
+                copied++;
+            } catch {}
+        }
+    }
+    if (copied) console.log(`[launch] OpenMW: put ${copied} of GOG's configuration file(s) where OpenMW reads them`);
+    return copied;
 }
 
 // ── The Witcher: Enhanced Edition (GOG) ──────────────────────────────────────
@@ -2861,6 +2933,7 @@ function recipeFor(game) {
     if (isFalloutNewCalifornia(game))    return byId('falloutnewcalifornia');
     if (isWitcher1EnhancedEdition(game)) return byId('witcher1ee');
     if (isRoadRash(game))                return byId('roadrash');
+    if (isGogOpenMW(game))               return byId('openmw');
     const named = gameFixes.fixFor(game.executable || game.launch_target || '');
     return named ? byId(named.id) : null;
 }
@@ -2881,6 +2954,7 @@ module.exports = {
     isFalloutLondon, applyFalloutLondonFix,
     isWitcher1EnhancedEdition, applyWitcher1EnhancedEditionFix,
     isRoadRash, applyRoadRashFix,
+    isGogOpenMW, applyOpenMWFix,
     findNativeDosbox, dosboxInstallHint, isGogDosGame, applyGogSupportFiles, engineSetting,
     findShippedWrappers,
     gogPlayTasks, setGogLaunchTarget,

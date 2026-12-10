@@ -36,6 +36,7 @@ const Database = require('better-sqlite3');
 const host = require('./platform/index.js');
 const installerEngine = require('./installer-engine.js');
 const shutdown = require('./shutdown.js');
+const mangohud = require('./mangohud.js');
 
 // How long a shell-launched game has to stay alive before we stop treating an
 // exit as a failure. Long enough to cover a slow start, short enough that the
@@ -291,8 +292,8 @@ function create(deps = {}) {
     }
     function invalidateInstallerMap() { _map = null; }
 
-    function engineLaunchInternal(gameId) {
-        installerEngine.launchGame(gameId).catch(err => {
+    function engineLaunchInternal(gameId, opts = {}) {
+        installerEngine.launchGame(gameId, opts).catch(err => {
             let title = '';
             try { title = _engineDb?.prepare('SELECT title FROM games WHERE id=?').get(gameId)?.title || ''; } catch {}
             onLaunchIssue({
@@ -326,8 +327,12 @@ function create(deps = {}) {
     // Returns { ok } or { ok: false, error }, since a face that cannot start a game
     // has to be able to say why, since on a TV there is no console to look at.
 
-    function run(cmd) {
+    // `gameId` is the games.db id when the face knows it. Without it the row is found by
+    // the command, which is all that decides here is whether the overlay goes on.
+    function run(cmd, { gameId = null } = {}) {
         if (!cmd) return { ok: false, error: 'This game has no launch command.' };
+        const overlay = (installerGameId) =>
+            mangohud.wantedFor(getDb(), mangohud.rowFor(getDb(), { gameId, installerGameId, cmd }));
 
         // GOG/Epic via the Installer engine. ⚠️ Must never fall through to a
         // shell command: the engine is what knows the prefix and the runner.
@@ -336,13 +341,13 @@ function create(deps = {}) {
             const gId = installerMap().get(viaStore[2]);
             if (!gId) return { ok: false, error: 'This game is not installed through the Installer.' };
             if (!ensureEngine()) return { ok: false, error: 'The Installer library is not available.' };
-            engineLaunch(gId);
+            engineLaunch(gId, { mangohud: overlay(gId) });
             return { ok: true };
         }
         const direct = cmd.match(/^installer:\/\/(?:launch\/)?(.+)$/);
         if (direct) {
             if (!ensureEngine()) return { ok: false, error: 'The Installer library is not available.' };
-            engineLaunch(direct[1]);
+            engineLaunch(direct[1], { mangohud: overlay(direct[1]) });
             return { ok: true };
         }
 
@@ -358,7 +363,8 @@ function create(deps = {}) {
             // Tracked, like every other game, so Ctrl+Q can offer to close it. No title
             // reaches this far (run() only ever gets the command), so the prompt counts it
             // rather than naming it.
-            shutdown.track(spawn(bin, ['-run', cmd.slice('pico8-cart:'.length)], { detached: true, stdio: 'ignore' }),
+            const env = overlay() && mangohud.installed() ? { ...process.env, ...mangohud.env() } : process.env;
+            shutdown.track(spawn(bin, ['-run', cmd.slice('pico8-cart:'.length)], { detached: true, stdio: 'ignore', env }),
                            { kind: 'game' }).unref();
             return { ok: true };
         }
@@ -412,9 +418,19 @@ function create(deps = {}) {
             logFd = null;
         };
 
+        // The overlay rides in on the environment, so it survives any command and any
+        // script in between. Steam and Flatpak need more than that: see mangohud.js.
+        let shellCmd = cmd, shellEnv = process.env;
+        if (overlay()) {
+            const m = mangohud.shellCommand(cmd);
+            if (m.unsupported) console.log(`[launch] MangoHud not added: ${m.unsupported}`);
+            shellCmd = m.cmd;
+            shellEnv = { ...process.env, ...m.env };
+        }
+
         try {
             const sink = logFd === null ? 'ignore' : logFd;
-            const child = spawn(cmd, [], { shell: true, detached: true, stdio: ['ignore', sink, sink] });
+            const child = spawn(shellCmd, [], { shell: true, detached: true, stdio: ['ignore', sink, sink], env: shellEnv });
             shutdown.track(child, { kind: 'game' });
             const startedAt = Date.now();
 

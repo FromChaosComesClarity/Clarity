@@ -23,6 +23,11 @@ contextBridge.exposeInMainWorld('api', {
                                 genreList: () => ipcRenderer.invoke('genre-list'),
                                 dosboxStatus: () => ipcRenderer.invoke('dosbox-status'),
                                 setDosboxMode: (m) => ipcRenderer.invoke('set-dosbox-mode', m),
+                                mangohudStatus: () => ipcRenderer.invoke('mangohud-status'),
+                                setMangohudMode: (m) => ipcRenderer.invoke('set-mangohud-mode', m),
+                                setGameMangohud: (id, on) => ipcRenderer.invoke('set-game-mangohud', id, on),
+                                mangohudSteamApplyNow: () => ipcRenderer.invoke('mangohud-steam-apply-now'),
+                                onMangohudStatus: (cb) => ipcRenderer.on('mangohud-status', (_e, d) => cb(d)),
                                 manualList: (id) => ipcRenderer.invoke('manual-list', id),
                                 attachManual: (id, p, label, src) => ipcRenderer.invoke('attach-manual', id, p, label, src),
                                 pickManual: (id) => ipcRenderer.invoke('pick-manual', id),
@@ -38,6 +43,7 @@ contextBridge.exposeInMainWorld('api', {
                                 addGame: (name) => ipcRenderer.invoke('add-game', name),
                                 updateGame: (id, data) => ipcRenderer.invoke('update-game', id, data),
                                 setGameFlag: (id, field, value) => ipcRenderer.invoke('set-game-flag', id, field, value),
+                                setGameNotes: (id, text) => ipcRenderer.invoke('set-game-notes', id, text),
                                 notify: (p) => ipcRenderer.invoke('notify', p),
                                 deleteGame: (id) => ipcRenderer.invoke('delete-game', id),
                                 signalReady: () => ipcRenderer.send('renderer-ready'),
@@ -85,7 +91,7 @@ contextBridge.exposeInMainWorld('api', {
                                 autoFetchText: (id, name, appId) => ipcRenderer.invoke('auto-fetch-text', id, name, appId),
                                 searchSteam: (name) => ipcRenderer.invoke('search-steam', name),
                                 steamAddApp: (input) => ipcRenderer.invoke('steam-add-app', input),
-                                launchGame: (cmd, launchArgs, executable) => ipcRenderer.send('launch-game', cmd, launchArgs, executable),
+                                launchGame: (cmd, launchArgs, executable, gameId) => ipcRenderer.send('launch-game', cmd, launchArgs, executable, gameId),
                                 syncGog: () => ipcRenderer.invoke('sync-gog'),
 
                                 // --- GAMING HISTORY ---

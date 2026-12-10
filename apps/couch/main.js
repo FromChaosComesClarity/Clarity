@@ -338,8 +338,8 @@ const launcher = launch.create({
     baseDir,
     binDir,
     ensureEngine: ensureInstallerEngine,
-    engineLaunch: (installerGameId) => {
-        installerEngine.launchGame(installerGameId).catch(e => {
+    engineLaunch: (installerGameId, opts = {}) => {
+        installerEngine.launchGame(installerGameId, opts).catch(e => {
             console.error('[launch-game] installer launch failed:', e.message);
             reportLaunchThrow(installerGameId, e);
         });

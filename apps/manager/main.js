@@ -6,6 +6,8 @@ const Database = require('better-sqlite3');
 const { registerSharedHandlers } = require('../../packages/core/shared-ipc.js');
 const host = require('../../packages/core/platform/index.js');
 const shutdown = require('../../packages/core/shutdown.js');
+const mangohud = require('../../packages/core/mangohud.js');
+const steamLaunchOptions = require('../../packages/core/steam-launch-options.js');
 const { installQuitHook } = require('../../packages/core/quit.js');
 const scrapeCore = require('../../packages/core/scrape.js');
 const desktopDescriptor = require('../../packages/core/desktop-descriptor.js');
@@ -331,6 +333,17 @@ app.whenReady().then(() => {
         // filled by the same pass, because both are answers about an install rather than
         // about a title, and both go stale the same way.
         try { db.prepare("ALTER TABLE games ADD COLUMN RecipeId TEXT DEFAULT ''").run(); } catch(e) {}
+        // The player's own notes on a game, and when they last changed. Here rather than in
+        // the Installer's library.db (whose compat `notes` only exists for GOG/Epic/custom
+        // installs) because a note is about the game, and every game lives in this table.
+        try { db.prepare("ALTER TABLE games ADD COLUMN Notes TEXT DEFAULT ''").run(); } catch(e) {}
+        try { db.prepare("ALTER TABLE games ADD COLUMN NotesUpdated INTEGER DEFAULT 0").run(); } catch(e) {}
+        // 1 = this game wants the MangoHud overlay. Only read while the overlay setting is
+        // "Per game"; see packages/core/mangohud.js.
+        try { db.prepare("ALTER TABLE games ADD COLUMN MangoHud INTEGER DEFAULT 0").run(); } catch(e) {}
+        // A Steam launch-options change can be owed from last time (Steam was open). Late,
+        // so it never competes with the library coming up.
+        setTimeout(() => { try { syncSteamOverlay(); } catch (e) { console.error('[mangohud]', e.message); } }, 8000);
         try { db.prepare("ALTER TABLE games ADD COLUMN HeroArt TEXT").run(); } catch(e) {}
         try { db.prepare("ALTER TABLE games ADD COLUMN Logo TEXT").run(); } catch(e) {}
         try { db.prepare("ALTER TABLE games ADD COLUMN Icon TEXT").run(); } catch(e) {}
@@ -2707,6 +2720,7 @@ function upsertSteamGame(appid, rawName) {
                   .run(storeArr.join(', '), appid,
                        Math.max(isInstalled, sibling.Installed || 0),
                        JSON.stringify(launchers), sibling.id);
+                carryNotes(existing, sibling);
                 db.prepare("DELETE FROM games WHERE id=?").run(existing.id);
             }
         } else {
@@ -4513,6 +4527,31 @@ ipcMain.handle('add-game', (e, name) => {
     } catch (err) { return { success: false }; }
 });
 
+// ── Personal notes ────────────────────────────────────────────────────────────
+// Plain text, the player's own. Saved as they type, so this is called often and does
+// nothing but write: no trimming, because a trailing newline mid-sentence is the person
+// still typing, not whitespace to clean up.
+const NOTES_MAX = 200000;   // a cap on a runaway paste, not on anyone's notes
+
+ipcMain.handle('set-game-notes', (_, id, text) => {
+    if (!db || id == null) return { ok: false };
+    const notes = String(text ?? '').slice(0, NOTES_MAX);
+    const ts = notes.trim() ? Date.now() : 0;
+    const r = db.prepare('UPDATE games SET Notes=?, NotesUpdated=? WHERE id=?').run(notes, ts, id);
+    return { ok: r.changes === 1, updated: ts };
+});
+
+// A row about to be folded into another and deleted takes its notes with it. Appended
+// rather than chosen between, because both rows may carry some and neither is wrong.
+function carryNotes(from, into) {
+    const a = String(from?.Notes || '').trim();
+    if (!a) return;
+    const b = String(into?.Notes || '').trim();
+    const merged = b && b !== a ? `${b}\n\n${a}` : a;
+    db.prepare('UPDATE games SET Notes=?, NotesUpdated=? WHERE id=?')
+      .run(merged, Math.max(from.NotesUpdated || 0, into.NotesUpdated || 0) || Date.now(), into.id);
+}
+
 ipcMain.handle('set-game-flag', (_, id, field, value) => {
     const allowed = ['FAV', 'WANT_TO_PLAY', 'kb_played', 'Hidden'];
     if (!allowed.includes(field)) return { ok: false };
@@ -4566,8 +4605,13 @@ ipcMain.handle('delete-game', (event, id) => {
     } catch (err) { return false; }
 });
 
-ipcMain.on('launch-game', (event, cmd, launchArgs, executable) => {
+ipcMain.on('launch-game', (event, cmd, launchArgs, executable, gameId) => {
     if (!cmd) return;
+
+    // Whether this launch gets the MangoHud overlay. The id comes from the gamepage or the
+    // gallery; without it the row is found by what it launches.
+    const overlay = (installerGameId) =>
+        mangohud.wantedFor(db, mangohud.rowFor(db, { gameId, installerGameId, cmd }));
 
     // GOG/Epic via Installer, launched IN-PROCESS (cmd carries Installer's game id).
     // This is the path used by games with a InstallerGameId (the common case).
@@ -4578,7 +4622,7 @@ ipcMain.on('launch-game', (event, cmd, launchArgs, executable) => {
         const gid = gLaunch[1];
         if (ensureInstallerEngine()) {
             _ensureGdxDriveMapping(gid);
-            installerEngine.launchGame(gid, { ...(launchArgs !== undefined ? { launchArgs } : {}), ...(executable ? { executable } : {}) })
+            installerEngine.launchGame(gid, { ...(launchArgs !== undefined ? { launchArgs } : {}), ...(executable ? { executable } : {}), mangohud: overlay(gid) })
                 .then(r => console.log('[launch-game] launched via', r?.method))
                 .catch(e => { console.error('[launch-game] installer launch failed:', e.message); reportLaunchThrow(gid, e); });
         } else {
@@ -4596,7 +4640,7 @@ ipcMain.on('launch-game', (event, cmd, launchArgs, executable) => {
         if (gId) {
             // Launch in-process via the shared engine (no AppImage self-spawn).
             if (ensureInstallerEngine()) {
-                installerEngine.launchGame(gId)
+                installerEngine.launchGame(gId, { mangohud: overlay(gId) })
                     .then(r => console.log('[launch-game] launched via', r?.method))
                     .catch(e => { console.error('[launch-game] installer launch failed:', e.message); reportLaunchThrow(gId, e); });
             } else {
@@ -4623,14 +4667,121 @@ ipcMain.on('launch-game', (event, cmd, launchArgs, executable) => {
             if (get('pico8_mute')          === '1') args.push('-volume', '0');
             if (get('pico8_pixel_perfect') === '1') args.push('-pixel_perfect', '1');
             if (get('pico8_joystick')      === '1') args.push('-joystick', '1');
-            shutdown.track(spawnDetached(bin, args), { kind: 'game', label: 'PICO-8' });
+            const env = overlay() && mangohud.installed() ? { env: { ...process.env, ...mangohud.env() } } : {};
+            shutdown.track(spawnDetached(bin, args, env), { kind: 'game', label: 'PICO-8' });
         }
         return;
     }
 
-    const child = spawn(cmd, [], { shell: true, detached: true, stdio: 'ignore' });
+    // The overlay rides in on the environment (see packages/core/mangohud.js); a Steam
+    // game gets it from its launch options instead, which are kept in step separately.
+    let shellCmd = cmd, shellEnv = process.env;
+    if (overlay()) {
+        const m = mangohud.shellCommand(cmd);
+        if (m.unsupported) console.log(`[launch-game] MangoHud not added: ${m.unsupported}`);
+        shellCmd = m.cmd;
+        shellEnv = { ...process.env, ...m.env };
+    }
+    const child = spawn(shellCmd, [], { shell: true, detached: true, stdio: 'ignore', env: shellEnv });
     shutdown.track(child, { kind: 'game' });
     child.unref();
+});
+
+// ── MangoHud ─────────────────────────────────────────────────────────────────
+// The setting is games.db's (mangohud_mode: none | all | per_game); the per-game choice
+// is the MangoHud column. Everything Clarity launches itself reads both at the moment of
+// pressing Play. Steam games are the exception: Steam starts them, so the choice has to be
+// written into Steam's own launch options, and only while Steam is closed.
+
+function _steamOverlayWanted() {
+    const rows = db.prepare("SELECT id, SteamAppID, MangoHud FROM games WHERE SteamAppID GLOB '[0-9]*'").all();
+    return new Set(rows.filter(r => mangohud.wantedFor(db, r)).map(r => String(r.SteamAppID)));
+}
+
+let _steamOverlayTimer = null;
+let _steamOverlayLast = null;   // the last sync's result, for the settings card
+
+function syncSteamOverlay() {
+    let r;
+    try { r = steamLaunchOptions.sync(db, _steamOverlayWanted()); }
+    catch (e) { r = { ok: false, error: e.message }; }
+    _steamOverlayLast = { ...r, at: Date.now() };
+    if (r.ok && (r.added || r.removed)) console.log(`[mangohud] Steam launch options: ${r.added} added, ${r.removed} taken off`);
+    if (r.error) console.error('[mangohud] Steam launch options:', r.error);
+
+    // Steam is open: look again every so often, and apply the moment it closes.
+    if (r.pending && !_steamOverlayTimer) {
+        _steamOverlayTimer = setInterval(() => {
+            if (steamLaunchOptions.steamRunning()) return;
+            clearInterval(_steamOverlayTimer); _steamOverlayTimer = null;
+            syncSteamOverlay();
+            _sendMangohudStatus();
+        }, 15000);
+    } else if (!r.pending && _steamOverlayTimer) {
+        clearInterval(_steamOverlayTimer); _steamOverlayTimer = null;
+    }
+    return r;
+}
+
+function _mangohudStatus() {
+    const rec = steamLaunchOptions.readRecord(db);
+    return {
+        mode: mangohud.mode(db),
+        installed: mangohud.installed(),
+        has32Bit: mangohud.has32Bit(),
+        mangoapp: !!mangohud.which('mangoapp'),
+        flatpakLayer: mangohud.flatpakLayerInstalled(),
+        steam: {
+            found: !!steamLaunchOptions.localConfigPath(),
+            running: steamLaunchOptions.steamRunning(),
+            applied: Object.keys(rec).length,
+            pending: !!_steamOverlayLast?.pending,
+            waiting: _steamOverlayLast?.waiting || 0,
+            skipped: (_steamOverlayLast?.skipped || []).length,
+            error: _steamOverlayLast?.error || '',
+        },
+    };
+}
+function _sendMangohudStatus() {
+    const st = _mangohudStatus();
+    for (const w of BrowserWindow.getAllWindows()) { try { w.webContents.send('mangohud-status', st); } catch {} }
+}
+
+ipcMain.handle('mangohud-status', () => _mangohudStatus());
+
+ipcMain.handle('set-mangohud-mode', (_, m) => {
+    const v = mangohud.MODES.has(String(m)) ? String(m) : 'none';
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('mangohud_mode', ?)").run(v);
+    syncSteamOverlay();
+    return _mangohudStatus();
+});
+
+ipcMain.handle('set-game-mangohud', (_, id, on) => {
+    db.prepare('UPDATE games SET MangoHud=? WHERE id=?').run(on ? 1 : 0, id);
+    syncSteamOverlay();
+    return _mangohudStatus();
+});
+
+/*
+ * "Apply now": close Steam, write the launch options, open Steam again. Steam is asked
+ * to shut down the way it would be from its own menu, and given time to save; a Steam
+ * that will not close is left alone and the change keeps waiting.
+ */
+ipcMain.handle('mangohud-steam-apply-now', async () => {
+    if (steamLaunchOptions.steamRunning()) {
+        const steamBin = mangohud.which('steam');
+        if (!steamBin) return { ..._mangohudStatus(), error: 'Steam is running but its command was not found.' };
+        try { spawn(steamBin, ['-shutdown'], { detached: true, stdio: 'ignore' }).unref(); } catch {}
+        const until = Date.now() + 45000;
+        while (steamLaunchOptions.steamRunning() && Date.now() < until) await new Promise(r => setTimeout(r, 1000));
+        if (steamLaunchOptions.steamRunning()) return { ..._mangohudStatus(), error: 'Steam did not close, so nothing was changed. It will be applied when Steam closes.' };
+        await new Promise(r => setTimeout(r, 1500));   // its last write lands just after the process goes
+        syncSteamOverlay();
+        try { spawn(steamBin, ['-silent'], { detached: true, stdio: 'ignore' }).unref(); } catch {}
+    } else {
+        syncSteamOverlay();
+    }
+    return _mangohudStatus();
 });
 
 // ── PICO-8 ────────────────────────────────────────────────────────────────
