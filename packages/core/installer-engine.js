@@ -31,6 +31,7 @@ const host = require('./platform/index.js');
 const gameFixes = require('./game-fixes.js');
 // Which of the children spawned below are allowed to outlive the app, and which are not.
 const shutdown = require('./shutdown.js');
+const mangohud = require('./mangohud.js');
 
 // ── Injected context (set by init) ────────────────────────────────────────────
 let configDir, prefixesDir, logDir, binDir, appImageDir, HOME, db, _onProgress, _onLaunchIssue, _onLaunchProgress, _onGameSession;
@@ -1211,6 +1212,19 @@ async function launchGame(gameId, opts = {}) {
     })();
 
     const spawnGame = (cmd, args, o) => {
+        // The performance overlay, when the caller asked for it (opts.mangohud). Applied here
+        // because every branch below ends in this one spawn: Proton, gamescope, a native
+        // build and a native DOSBox alike. See packages/core/mangohud.js.
+        if (opts.mangohud) {
+            const w = mangohud.wrapSpawn({ cmd, args, env: o.env }, o.env || process.env);
+            if (w.cmd !== cmd || w.args !== args || w.env !== o.env) {
+                ({ cmd, args } = w);
+                o = { ...o, env: w.env };
+                console.log(`[launch] MangoHud on${w.args[0] === '--mangoapp' ? ' (gamescope --mangoapp)' : ''}`);
+            } else {
+                console.log('[launch] MangoHud requested but not installed');
+            }
+        }
         let logFd = null;
         if (!onOutput && launchLogPath) {
             try {
@@ -1272,12 +1286,15 @@ async function launchGame(gameId, opts = {}) {
         if (game.store === 'epic') {
             const legendary = findLegendary();
             if (legendary) {
+                // legendary starts the game itself, and hands it our environment on the way.
+                const legEnv = opts.mangohud && mangohud.installed()
+                    ? { ...process.env, ...mangohud.env() } : process.env;
                 if (onOutput) {
-                    const p = spawn(legendary, ['launch', game.app_id], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+                    const p = spawn(legendary, ['launch', game.app_id], { detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: legEnv });
                     streamOutput(p, `$ ${legendary} launch ${game.app_id}\n`);
                     p.unref();
                 } else {
-                    spawn(legendary, ['launch', game.app_id], { detached: true, stdio: 'ignore' }).unref();
+                    spawn(legendary, ['launch', game.app_id], { detached: true, stdio: 'ignore', env: legEnv }).unref();
                 }
                 return { ok: true, method: 'legendary' };
             }

@@ -191,6 +191,8 @@
     .btn-gallery-notes.notes-hit { opacity: 1; color: var(--bg); background: var(--accent); box-shadow: 0 0 0 2px rgba(0,0,0,0.35), 0 0 14px var(--accent); animation: notes-hit-pulse 1.8s ease-in-out infinite; }
     @keyframes notes-hit-pulse { 50% { box-shadow: 0 0 0 2px rgba(0,0,0,0.35), 0 0 3px var(--accent); } }
     #btn-gamepage-notes.has-notes { color: var(--accent); border-color: var(--accent); }
+    #btn-gamepage-mangohud.is-on { color: var(--accent); border-color: var(--accent); }
+    #btn-gamepage-mangohud.is-on:hover { color: var(--bg); }
     #btn-gamepage-notes.has-notes:hover { color: var(--bg); }
 
     .notes-card { position: relative; width: min(760px, 92vw); height: min(660px, 86vh); display: flex; flex-direction: column; background: var(--bg_menu); border: 1px solid var(--border_solid); border-radius: 16px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,0.75); transform: translateY(12px) scale(0.98); transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
@@ -1810,6 +1812,9 @@
                         <button id="btn-gamepage-want" class="btn-hero btn-hero-sq" title="Want to Play">
                           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
                         </button>
+                        <button id="btn-gamepage-mangohud" class="btn-hero btn-hero-sq" title="Performance overlay" style="display:none;">
+                          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+                        </button>
                         <button id="btn-gamepage-notes" class="btn-hero btn-hero-sq" title="Your notes">
                           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
                         </button>
@@ -2794,6 +2799,18 @@
             <button class="segmented-btn dosbox-mode-btn" data-val="bundled">GOG's</button>
           </div>
           <div id="dosbox-status" style="font-size: 11px; text-align: center; min-height: 15px; margin-top: 6px;"></div>
+        </div>
+
+        <div class="tool-card tools-section" data-search="mangohud overlay performance fps frame rate frametime hud cpu gpu temperature benchmark">
+          <div class="tool-card-title"><svg class="cp-tico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg><span>Performance Overlay</span></div>
+          <div style="font-size: 11px; color: var(--text_dim); line-height: 1.5; margin-bottom: 6px;">MangoHud draws the frame rate, frame times and CPU and GPU load over the game. Every game, none, or only the ones you switch on from their own page.</div>
+          <div class="segmented-control" id="mangohud-mode-control">
+            <button class="segmented-btn mangohud-mode-btn active" data-val="none">None</button>
+            <button class="segmented-btn mangohud-mode-btn" data-val="all">All Games</button>
+            <button class="segmented-btn mangohud-mode-btn" data-val="per_game">Per Game</button>
+          </div>
+          <div id="mangohud-status" style="font-size: 11px; line-height: 1.55; min-height: 15px; margin-top: 7px;"></div>
+          <button id="btn-mangohud-steam-apply" style="display:none; width:100%; font-size:11px; padding:8px; letter-spacing:1px; margin-top:6px;">Close Steam and Apply Now</button>
         </div>
 
         <div class="tool-card tools-section" data-search="report stats statistics share social post export pdf image images poster cards carousel wrapped summary most played achievements">

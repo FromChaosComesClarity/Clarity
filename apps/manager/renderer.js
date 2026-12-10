@@ -1071,14 +1071,14 @@ async function _doLaunch(game, cmd) {
             if (exe === null) return;              // the dialog was cancelled
             const args = await _runOptionsForLaunch(game.InstallerGameId);
             if (args === null) return;
-            window.api.launchGame('installer://launch/' + game.InstallerGameId, args, exe);
+            window.api.launchGame('installer://launch/' + game.InstallerGameId, args, exe, game.id);
         } else {
             _openCompatFor(game);
         }
         Promise.all([window.api.updateLastPlayed(game.id), window.api.verifyInstallStatus(game.id)]).then(() => loadGames());
         return;
     }
-    window.api.launchGame(cmd);
+    window.api.launchGame(cmd, undefined, undefined, game?.id);
     Promise.all([window.api.updateLastPlayed(game.id), window.api.verifyInstallStatus(game.id)]).then(() => loadGames());
 }
 
@@ -2363,6 +2363,86 @@ document.querySelectorAll('.dosbox-mode-btn').forEach(btn =>
         _refreshDosboxCard();
     }));
 _refreshDosboxCard();
+
+// ── PERFORMANCE OVERLAY (MangoHud) ────────────────────────────────────────
+// The status line says what the setting actually reaches, because that differs by who
+// starts the game: anything Clarity starts gets it at once, Steam games only once their
+// launch options are written (which waits for Steam to close), itch.io games never.
+let _mangohud = { mode: 'none', installed: false, steam: {} };
+
+function _renderMangohudCard(status) {
+    _mangohud = status || _mangohud;
+    const s = _mangohud;
+    document.querySelectorAll('.mangohud-mode-btn').forEach(b => b.classList.toggle('active', b.dataset.val === s.mode));
+    const el = document.getElementById('mangohud-status');
+    const btn = document.getElementById('btn-mangohud-steam-apply');
+    if (!el) return;
+    const lines = [];
+    if (!s.installed) {
+        lines.push(`<span style="color:#ef5350;">MangoHud is not installed, so nothing will show.</span> <span style="color:var(--text_dim);">Install the <code style="user-select:text;">mangohud</code> package.</span>`);
+    } else if (s.mode === 'none') {
+        lines.push(`<span style="color:var(--text_dim);">Off for every game.</span>`);
+    } else {
+        lines.push(`<span style="color:#66bb6a;">${s.mode === 'all' ? 'On for every game.' : 'On for the games you switch it on for, from the gauge button on their page.'}</span>`);
+    }
+    const st = s.steam || {};
+    if (s.installed && st.found) {
+        if (st.pending) {
+            lines.push(`<span style="color:var(--accent);">Steam is open. Steam games pick this up the moment it closes (${st.waiting} waiting).</span>`);
+        } else if (st.applied) {
+            lines.push(`<span style="color:var(--text_dim);">${st.applied} Steam ${st.applied === 1 ? 'game carries' : 'games carry'} it in ${st.applied === 1 ? 'its' : 'their'} launch options.</span>`);
+        }
+        if (st.skipped) lines.push(`<span style="color:var(--text_dim);">${st.skipped} already set MangoHud in Steam yourself and ${st.skipped === 1 ? 'was' : 'were'} left alone.</span>`);
+        if (st.error) lines.push(`<span style="color:#ef5350;">${escHtml(st.error)}</span>`);
+    }
+    if (s.installed && s.mode !== 'none') {
+        const notes = [];
+        if (!s.has32Bit) notes.push('32-bit games (older Windows games, GOG\'s DOSBox) also need MangoHud\'s 32-bit build, <code style="user-select:text;">lib32-mangohud</code> on Arch');
+        if (!s.flatpakLayer) notes.push('Flatpak games need the MangoHud Flatpak extension');
+        notes.push('itch.io games are started by the itch app, which Clarity cannot reach');
+        lines.push(`<span style="color:var(--text_dim);">${notes.join('. ')}.</span>`);
+    }
+    el.innerHTML = lines.join('<br>');
+    if (btn) btn.style.display = s.installed && st.pending ? '' : 'none';
+    _refreshGamepageMangohud();
+}
+
+async function _refreshMangohudCard() {
+    try { _renderMangohudCard(await window.api.mangohudStatus()); } catch (e) {}
+}
+document.querySelectorAll('.mangohud-mode-btn').forEach(btn =>
+    btn.addEventListener('click', async () => {
+        _renderMangohudCard(await window.api.setMangohudMode(btn.dataset.val));
+    }));
+document.getElementById('btn-mangohud-steam-apply')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true; b.textContent = 'Closing Steam…';
+    try { _renderMangohudCard(await window.api.mangohudSteamApplyNow()); }
+    finally { b.disabled = false; b.textContent = 'Close Steam and Apply Now'; }
+});
+window.api.onMangohudStatus?.(st => _renderMangohudCard(st));
+_refreshMangohudCard();
+
+// The gamepage's gauge: only there while the setting is Per Game, lit when this game has it.
+function _refreshGamepageMangohud() {
+    const b = document.getElementById('btn-gamepage-mangohud');
+    if (!b) return;
+    const game = allGames.find(g => String(g.id) === String(currentGameId));
+    const show = _mangohud.mode === 'per_game' && !!game;
+    b.style.display = show ? '' : 'none';
+    if (!show) return;
+    const on = Number(game.MangoHud) === 1;
+    b.classList.toggle('is-on', on);
+    b.title = on ? 'Performance overlay is on for this game (MangoHud)' : 'Performance overlay is off for this game (MangoHud)';
+    b.onclick = async () => {
+        game.MangoHud = on ? 0 : 1;
+        const st = await window.api.setGameMangohud(game.id, !on);
+        _renderMangohudCard(st);
+        const steamy = /steam/i.test(game.Store || '') && /^\d+$/.test(String(game.SteamAppID || ''));
+        opToastDone(`Performance overlay ${on ? 'off' : 'on'} for ${game.Game}` +
+            (steamy && st?.steam?.pending ? ', in Steam once Steam closes' : ''));
+    };
+}
 
 // ── PICO-8 VISIBILITY ─────────────────────────────────────────────────────
 let _hidePico8 = false;
@@ -6370,6 +6450,7 @@ function openGamepage(game) {
         f2pPill.onclick = (e) => { e.stopPropagation(); openFreeGamesPrompt(game); };
     }
 
+    _refreshGamepageMangohud();
     const notesBtn = document.getElementById('btn-gamepage-notes');
     if (notesBtn) {
         notesBtn.classList.toggle('has-notes', hasNotes(game));
@@ -8360,6 +8441,7 @@ modalTools.addEventListener('click', e => { if (e.target === modalTools) closeTo
         ['notify-segmented-control', 'behavior'],
         ['btn-custom-install', 'ports'],
         ['dosbox-mode-control', 'ports'],
+        ['mangohud-mode-control', 'desktop'],
         ['display-card', 'desktop'],
         ['omarchy-card', 'desktop'],
         ['recipes-card', 'recipes'],
