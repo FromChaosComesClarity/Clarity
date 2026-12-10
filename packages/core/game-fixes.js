@@ -175,6 +175,24 @@ const FIXES = [
         handledBy: 'GOG install-folder and language registry values',
     },
 
+    {
+        id: 'openmw',
+        title: 'OpenMW (GOG)',
+        exe: null,                       // handled at launch by app id, not by exe name
+        symptom: 'Pressing Play opens nothing. The log says no content file was given.',
+        why:
+            "GOG sells OpenMW beside Morrowind with the whole game inside it, and ships the "
+            + "configuration that tells OpenMW where that game is: openmw.cfg, listing "
+            + "Morrowind, Tribunal and Bloodmoon and pointing at BaseGame. GOG's installer copies "
+            + "it into Documents\\My Games\\OpenMW, which is where OpenMW reads it. gogdl only "
+            + "downloads the files, so OpenMW started with an empty folder of its own, found no "
+            + "game to load and quit before opening a window. The configuration is put in place "
+            + "at launch, only the files that are missing, so the player's settings survive.",
+        env: {},
+        settings: [],
+        handledBy: "GOG's OpenMW configuration, put where OpenMW reads it",
+    },
+
     /*
      * The two below carry no `exe`, so they never match at launch. They are repairs big
      * enough to live in the engine rather than in a table of environment variables, and
