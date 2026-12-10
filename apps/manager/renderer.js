@@ -5340,12 +5340,143 @@ function searchBlob(game) {
     let blob = game[_SEARCH_BLOB];
     if (blob === undefined) {
         blob = [game.Game, game.Store, game.DEV, game.PUB, game.GENRE, game.Franchise, game.Tags,
-                gameGenres(game).map(genreLabel).join(' '), gameGenres(game).join(' ')]
+                gameGenres(game).map(genreLabel).join(' '), gameGenres(game).join(' '), game.Notes]
             .filter(Boolean).join(' ').toLowerCase();
         Object.defineProperty(game, _SEARCH_BLOB, { value: blob, enumerable: false, configurable: true });
     }
     return blob;
 }
+
+// ── Personal notes ────────────────────────────────────────────────────────────
+// One pop-up, opened from the cover in the gallery or from the gamepage. It saves as
+// you type, so there is no Save button to forget, and the notes are part of the search
+// blob above, so a library of a thousand games can be searched by what you wrote.
+const NOTES_ICON = (s = 13) => `<svg viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>`;
+const NOTES_SAVE_MS = 450;
+
+function hasNotes(game) { return !!String(game?.Notes || '').trim(); }
+
+// The search box's text, when it is the notes that matched rather than the title.
+function notesSearchHit(game) {
+    const q = (document.getElementById('gallery-search')?.value || '').trim().toLowerCase();
+    return q && String(game?.Notes || '').toLowerCase().includes(q) ? q : '';
+}
+
+let _notesGame = null;
+let _notesTimer = null;
+let _notesSaving = Promise.resolve();
+
+function _notesMeta(game) {
+    const text = String(game.Notes || '');
+    const words = (text.trim().match(/\S+/g) || []).length;
+    if (!words) return 'Nothing written yet';
+    const when = game.NotesUpdated
+        ? new Date(game.NotesUpdated).toLocaleString(undefined, { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+        : '';
+    return `${words} ${words === 1 ? 'word' : 'words'}${when ? ` &middot; edited ${escHtml(when)}` : ''}`;
+}
+
+function _notesStatus(s) {
+    const el = document.getElementById('notes-status');
+    if (!el) return;
+    el.textContent = s;
+    el.classList.toggle('is-saving', s === 'Saving…');
+}
+
+// Everything on screen that says whether this game has notes.
+function refreshNotesMarks(game) {
+    const has = hasNotes(game);
+    document.querySelectorAll(`.btn-gallery-notes[data-notes="${game.id}"]`)
+        .forEach(b => b.classList.toggle('has-notes', has));
+    if (String(currentGameId) === String(game.id)) {
+        document.getElementById('btn-gamepage-notes')?.classList.toggle('has-notes', has);
+    }
+}
+
+function _saveNotesNow() {
+    clearTimeout(_notesTimer); _notesTimer = null;
+    const game = _notesGame;
+    const ta = document.getElementById('notes-text');
+    if (!game || !ta) return _notesSaving;
+    const text = ta.value;
+    if (text === String(game.Notes || '')) { _notesStatus('Saved'); return _notesSaving; }
+    _notesStatus('Saving…');
+    _notesSaving = _notesSaving.then(async () => {
+        const res = await window.api.setGameNotes(game.id, text);
+        if (!res?.ok) { _notesStatus('Could not save'); return; }
+        game.Notes = text;
+        game.NotesUpdated = res.updated;
+        delete game[_SEARCH_BLOB];          // the cached search text still has the old notes
+        refreshNotesMarks(game);
+        if (_notesGame === game) {
+            _notesStatus('Saved');
+            document.getElementById('notes-meta').innerHTML = _notesMeta(game);
+        }
+    });
+    return _notesSaving;
+}
+
+function openNotesPopup(game) {
+    if (!game) return;
+    _notesGame = game;
+    const modal = document.getElementById('modal-notes');
+    const art = (() => {
+        if (game.HeroArt && game.HeroArt.trim()) return game.HeroArt;
+        const s = String(game.Screenshot || '').split('|').find(x => x.trim());
+        return s || game.CoverArt || '';
+    })();
+    document.getElementById('notes-hero').style.backgroundImage = art ? `url('${getSafePath(art)}')` : 'none';
+    const cover = document.getElementById('notes-cover');
+    if (game.CoverArt) { cover.src = getSafePath(game.CoverArt); cover.style.display = ''; }
+    else cover.style.display = 'none';
+    document.getElementById('notes-title').textContent = game.Game || '';
+    document.getElementById('notes-meta').innerHTML = _notesMeta(game);
+    const ta = document.getElementById('notes-text');
+    ta.value = String(game.Notes || '');
+    _notesStatus(hasNotes(game) ? 'Saved' : '');
+    modal.classList.add('active');
+
+    // Opened from a search that matched these notes: land on the match, not the top.
+    const q = notesSearchHit(game);
+    requestAnimationFrame(() => {
+        ta.focus();
+        const at = q ? ta.value.toLowerCase().indexOf(q) : -1;
+        if (at >= 0) {
+            ta.setSelectionRange(at, at + q.length);
+            // Put the match about a third of the way down rather than on the bottom edge.
+            const before = ta.value.slice(0, at).split('\n').length - 1;
+            const lh = parseFloat(getComputedStyle(ta).lineHeight) || 24;
+            ta.scrollTop = Math.max(0, before * lh - ta.clientHeight / 3);
+        } else {
+            ta.setSelectionRange(ta.value.length, ta.value.length);
+        }
+    });
+}
+
+async function closeNotesPopup() {
+    const modal = document.getElementById('modal-notes');
+    if (!modal?.classList.contains('active')) return;
+    await _saveNotesNow();
+    modal.classList.remove('active');
+    _notesGame = null;
+    // A search that is open may now match more or fewer games.
+    if ((document.getElementById('gallery-search')?.value || '').trim()) applyFilters();
+}
+
+document.getElementById('notes-text')?.addEventListener('input', () => {
+    _notesStatus('Saving…');
+    clearTimeout(_notesTimer);
+    _notesTimer = setTimeout(_saveNotesNow, NOTES_SAVE_MS);
+});
+document.getElementById('notes-close')?.addEventListener('click', closeNotesPopup);
+document.getElementById('modal-notes')?.addEventListener('mousedown', e => {
+    if (e.target.id === 'modal-notes') closeNotesPopup();     // a click on the dimmed backdrop
+});
+document.getElementById('modal-notes')?.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeNotesPopup(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); _saveNotesNow(); }
+});
+window.addEventListener('beforeunload', () => { if (_notesTimer) _saveNotesNow(); });
 
 // ── Random pick ───────────────────────────────────────────────────────────────
 // The set the gallery last drew, kept so the dice can choose from exactly what is on
@@ -5807,6 +5938,8 @@ function renderGallery(recent, regular) {
         const _bkSvg  = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>`;
         const _plSvg  = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/><line x1="19" y1="3" x2="19" y2="9"/><line x1="22" y1="6" x2="16" y2="6"/></svg>`;
         const flagsHtml = `<div class="gallery-flag-btns"><button class="btn-gallery-fav${isFav ? ' active' : ''}" data-fav="${game.id}" title="Favourite">${_starSvg}</button><button class="btn-gallery-want${isWant ? ' active' : ''}" data-want="${game.id}" title="Want to play">${_bkSvg}</button><button class="btn-gallery-playlist" data-playlist="${game.id}" title="Add to Playlist">${_plSvg}</button></div>`;
+        const _noteHit = notesSearchHit(game);
+        const notesBtnHtml = `<button class="btn-gallery-notes${hasNotes(game) ? ' has-notes' : ''}${_noteHit ? ' notes-hit' : ''}${dotHtml ? '' : ' no-dot'}" data-notes="${game.id}" title="${_noteHit ? 'Found in your notes' : (hasNotes(game) ? 'Your notes' : 'Add notes')}">${NOTES_ICON(13)}</button>`;
         let actionBtn = '';
         if (isInstalled) {
             actionBtn = `<button class="btn-play-gallery primary" data-cmd="${game.LaunchCommand.replace(/"/g, '&quot;')}" data-id="${game.id}" style="margin: 5px; font-size: 12px; padding: 4px;">${t('status.play')}</button>`;
@@ -5818,7 +5951,7 @@ function renderGallery(recent, regular) {
             actionBtn = `<button class="btn-install-gallery" data-addcmd="1" data-id="${game.id}" data-name="${game.Game.replace(/"/g, '&quot;')}" style="margin: 5px; font-size: 12px; padding: 4px;">${t('status.install')}</button>`;
         }
         div.innerHTML = `
-        <div class="gallery-cover-wrap">${imgHtml}${dotHtml}${badgeHtml}${f2pHtml}${flagsHtml}</div>
+        <div class="gallery-cover-wrap">${imgHtml}${dotHtml}${notesBtnHtml}${badgeHtml}${f2pHtml}${flagsHtml}</div>
         <div class="gallery-title">${game.Game}</div>
         ${actionBtn}
         `;
@@ -5911,6 +6044,14 @@ _grid.addEventListener('click', (e) => {
         wantBtn.style.animation = 'gallery-flag-glow 0.35s ease-out';
         setTimeout(() => { wantBtn.style.animation = ''; }, 350);
         window.api.setGameFlag(id, 'WANT_TO_PLAY', game.WANT_TO_PLAY);
+        return;
+    }
+
+    const notesBtn = e.target.closest('.btn-gallery-notes');
+    if (notesBtn) {
+        e.stopPropagation();
+        const game = allGames.find(g => String(g.id) === notesBtn.dataset.notes);
+        if (game) openNotesPopup(game);
         return;
     }
 
@@ -6227,6 +6368,12 @@ function openGamepage(game) {
         f2pPill.style.display = isFreeToPlay(game) ? 'inline-flex' : 'none';
         f2pPill.classList.toggle('hidden-mode', _hideFreeGames);
         f2pPill.onclick = (e) => { e.stopPropagation(); openFreeGamesPrompt(game); };
+    }
+
+    const notesBtn = document.getElementById('btn-gamepage-notes');
+    if (notesBtn) {
+        notesBtn.classList.toggle('has-notes', hasNotes(game));
+        notesBtn.onclick = () => openNotesPopup(game);
     }
 
     // Hide-game hero button, hides this game from the library and returns to it.

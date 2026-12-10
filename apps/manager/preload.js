@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('api', {
                                 addGame: (name) => ipcRenderer.invoke('add-game', name),
                                 updateGame: (id, data) => ipcRenderer.invoke('update-game', id, data),
                                 setGameFlag: (id, field, value) => ipcRenderer.invoke('set-game-flag', id, field, value),
+                                setGameNotes: (id, text) => ipcRenderer.invoke('set-game-notes', id, text),
                                 notify: (p) => ipcRenderer.invoke('notify', p),
                                 deleteGame: (id) => ipcRenderer.invoke('delete-game', id),
                                 signalReady: () => ipcRenderer.send('renderer-ready'),

@@ -331,6 +331,11 @@ app.whenReady().then(() => {
         // filled by the same pass, because both are answers about an install rather than
         // about a title, and both go stale the same way.
         try { db.prepare("ALTER TABLE games ADD COLUMN RecipeId TEXT DEFAULT ''").run(); } catch(e) {}
+        // The player's own notes on a game, and when they last changed. Here rather than in
+        // the Installer's library.db (whose compat `notes` only exists for GOG/Epic/custom
+        // installs) because a note is about the game, and every game lives in this table.
+        try { db.prepare("ALTER TABLE games ADD COLUMN Notes TEXT DEFAULT ''").run(); } catch(e) {}
+        try { db.prepare("ALTER TABLE games ADD COLUMN NotesUpdated INTEGER DEFAULT 0").run(); } catch(e) {}
         try { db.prepare("ALTER TABLE games ADD COLUMN HeroArt TEXT").run(); } catch(e) {}
         try { db.prepare("ALTER TABLE games ADD COLUMN Logo TEXT").run(); } catch(e) {}
         try { db.prepare("ALTER TABLE games ADD COLUMN Icon TEXT").run(); } catch(e) {}
@@ -2707,6 +2712,7 @@ function upsertSteamGame(appid, rawName) {
                   .run(storeArr.join(', '), appid,
                        Math.max(isInstalled, sibling.Installed || 0),
                        JSON.stringify(launchers), sibling.id);
+                carryNotes(existing, sibling);
                 db.prepare("DELETE FROM games WHERE id=?").run(existing.id);
             }
         } else {
@@ -4512,6 +4518,31 @@ ipcMain.handle('add-game', (e, name) => {
         return { success: true, id: info.lastInsertRowid };
     } catch (err) { return { success: false }; }
 });
+
+// ── Personal notes ────────────────────────────────────────────────────────────
+// Plain text, the player's own. Saved as they type, so this is called often and does
+// nothing but write: no trimming, because a trailing newline mid-sentence is the person
+// still typing, not whitespace to clean up.
+const NOTES_MAX = 200000;   // a cap on a runaway paste, not on anyone's notes
+
+ipcMain.handle('set-game-notes', (_, id, text) => {
+    if (!db || id == null) return { ok: false };
+    const notes = String(text ?? '').slice(0, NOTES_MAX);
+    const ts = notes.trim() ? Date.now() : 0;
+    const r = db.prepare('UPDATE games SET Notes=?, NotesUpdated=? WHERE id=?').run(notes, ts, id);
+    return { ok: r.changes === 1, updated: ts };
+});
+
+// A row about to be folded into another and deleted takes its notes with it. Appended
+// rather than chosen between, because both rows may carry some and neither is wrong.
+function carryNotes(from, into) {
+    const a = String(from?.Notes || '').trim();
+    if (!a) return;
+    const b = String(into?.Notes || '').trim();
+    const merged = b && b !== a ? `${b}\n\n${a}` : a;
+    db.prepare('UPDATE games SET Notes=?, NotesUpdated=? WHERE id=?')
+      .run(merged, Math.max(from.NotesUpdated || 0, into.NotesUpdated || 0) || Date.now(), into.id);
+}
 
 ipcMain.handle('set-game-flag', (_, id, field, value) => {
     const allowed = ['FAV', 'WANT_TO_PLAY', 'kb_played', 'Hidden'];
