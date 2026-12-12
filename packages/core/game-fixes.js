@@ -176,6 +176,46 @@ const FIXES = [
     },
 
     {
+        id: 'inquisitor',
+        title: 'Inquisitor (GOG)',
+        exe: 'inquisitor.exe',
+        symptom: 'The intro video plays, then the screen goes black and stays black.',
+        why:
+            "The game asks for an exclusive 1024x768 fullscreen mode. Under Proton that leaves a "
+            + "black fullscreen window over the game, which keeps running underneath with nothing "
+            + "visible: no crash, no error, the intro video and then black. Set to windowed it draws, "
+            + "but the compositor stretches its 4:3 picture across the whole display. Given a "
+            + "1024x768 display of its own in gamescope it takes its fullscreen mode happily, and "
+            + "gamescope fits the result to the screen, pillarboxed. Integer scaling would not do "
+            + "here: 1440 is not a whole multiple of 768, so the picture would stay at 1x in a box.",
+        env: {},
+        settings: [],
+        scale: { w: 1024, h: 768, fit: true },
+        handledBy: 'a 1024x768 display of its own, fitted to the screen',
+    },
+    {
+        id: 'theway',
+        title: 'The Way (GOG, Linux)',
+        exe: null,                       // handled at launch by app id: its launcher is start.sh
+        symptom: 'Opens in a small window though set to fullscreen, and the controller is scrambled: stick directions swapped, face buttons and triggers wrong, no d-pad, and the shoot trigger pauses.',
+        why:
+            "Two faults. A Java game on LWJGL 2, which asks the window manager for fullscreen with "
+            + "the standard X11 request; LWJGL reports success, at the right resolution, while the "
+            + "window stays a window, because Hyprland does not honour it. It is run in gamescope "
+            + "at the resolution chosen in its own settings, which gives it a display of its own to "
+            + "be fullscreen on, and a player who set it to windowed keeps a window. "
+            + "Controllers it reads straight from the kernel, numbered in the kernel's order, while "
+            + "its defaults are the Windows numbering of an Xbox pad. Most of that could be rebound, "
+            + "but pause is fixed to button 7 (on a PS3 pad that is R2, which also shoots) and the "
+            + "d-pad is read only as a hat, which a PS3 pad does not have. So the game runs behind "
+            + "Clarity's controller relay, which hands it every pad as the same Xbox-layout pad, "
+            + "built from each control's position and seen by this game only; its bindings are "
+            + "translated to that layout once, keeping the player's own choices.",
+        env: {},
+        settings: [],
+        handledBy: 'gamescope at the resolution set in the game, and the controller relay',
+    },
+    {
         id: 'openmw',
         title: 'OpenMW (GOG)',
         exe: null,                       // handled at launch by app id, not by exe name
