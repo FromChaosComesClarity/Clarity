@@ -254,8 +254,12 @@ def run(cmd):
     pairs = targets_for(relays, d['others'])
     for (v, t), r in zip(pairs, relays):
         print('padrelay: %s (%s) -> %s, seen by the game at %s' % (r.pad['name'], r.pad['driver'] or '?', v, t), flush=True)
+    # The mount needs root in the namespace, and the game must not run as that root: Java
+    # takes its home folder from the user id, so as uid 0 The Way looked for its settings and
+    # saves in /root, found none and could not write any. A second, nested user namespace maps
+    # the player straight back to their own ids, keeping the mounts made just before.
     script = 'set -e\n' + ''.join('mount --bind "$%d" "$%d"\n' % (2 * i + 1, 2 * i + 2) for i in range(len(pairs)))
-    script += 'shift %d\nexec "$@"\n' % (2 * len(pairs))
+    script += 'shift %d\nexec unshare --user --map-user=%d --map-group=%d -- "$@"\n' % (2 * len(pairs), os.getuid(), os.getgid())
     argv = ['unshare', '-Urm', 'sh', '-c', script, 'padrelay'] + [p for pair in pairs for p in pair] + list(cmd)
     child = subprocess.Popen(argv)
 
