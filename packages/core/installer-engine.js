@@ -1347,9 +1347,11 @@ async function launchGame(gameId, opts = {}) {
     // A build native to THIS host needs no compatibility layer at all, checked BEFORE the
     // runtime gate, or a native title would be blocked on a Proton it never uses.
     if (game.platform === host.nativeOsKey) {
-        const native = host.launchNative({ exe: resolvedExe, args: userArgs });
+        let native = { ...host.launchNative({ exe: resolvedExe, args: userArgs }), method: 'native' };
+        // The Way asks for fullscreen and never gets it; see applyTheWayFix.
+        if (isTheWay(game) && host.runtime.wrapScaled) native = host.runtime.wrapScaled(native, theWayScale());
         spawnGame(native.cmd, native.args, { cwd: launchCwd, env: baseEnv(native.env), detached: true, stdio: 'ignore' });
-        return { ok: true, method: 'native' };
+        return { ok: true, method: native.method };
     }
 
     // Everything below runs a Windows build. A runtime that would fail invisibly is refused
@@ -2135,6 +2137,34 @@ function applyOpenMWFix(installPath, prefix) {
     }
     if (copied) console.log(`[launch] OpenMW: put ${copied} of GOG's configuration file(s) where OpenMW reads them`);
     return copied;
+}
+
+// ── The Way (GOG, native Linux) ──────────────────────────────────────────────
+// A Java game (libGDX on LWJGL 2.9.2) that asks for fullscreen and opens as an ordinary
+// window anyway. Measured on Hyprland: LWJGL reports the switch a success, 3440x1440 and
+// fullscreen=true, while the window stays where it was at its starting size. LWJGL 2 asks the
+// window manager for fullscreen with the standard X11 request, and on this compositor that
+// request is not honoured for it; its legacy path (LWJGL_DISABLE_NETWM) changed nothing either.
+//
+// gamescope sidesteps the window manager entirely: the game gets a display of its own at the
+// size it asked for, and gamescope fills the screen with it. The size is read from the game's
+// own settings, so it is whatever the player chose in its menu, and a player who chose a
+// window gets a window. Before the game has written settings at all it is run at 1280x720,
+// which gamescope would pick for itself anyway.
+const THEWAY_APP_ID = '1207667163';
+
+function isTheWay(game) {
+    return (game?.store || '').toLowerCase() === 'gog' && String(game?.app_id) === THEWAY_APP_ID;
+}
+
+function theWayScale(file = path.join(os.homedir(), '.theway', 'settings.pref')) {
+    let gfx = '';
+    try { gfx = (fs.readFileSync(file, 'utf8').match(/<gfx\b[^>]*>/) || [''])[0]; }
+    catch { return { w: 1280, h: 720, fit: true }; }
+    if (/isFullscreen="false"/.test(gfx)) return null;
+    const w = Number((gfx.match(/displayWidth="(\d+)"/) || [])[1]);
+    const h = Number((gfx.match(/displayHeight="(\d+)"/) || [])[1]);
+    return w > 0 && h > 0 ? { w, h, fit: true } : { w: 1280, h: 720, fit: true };
 }
 
 // ── The Witcher: Enhanced Edition (GOG) ──────────────────────────────────────
@@ -2934,6 +2964,7 @@ function recipeFor(game) {
     if (isWitcher1EnhancedEdition(game)) return byId('witcher1ee');
     if (isRoadRash(game))                return byId('roadrash');
     if (isGogOpenMW(game))               return byId('openmw');
+    if (isTheWay(game))                  return byId('theway');
     const named = gameFixes.fixFor(game.executable || game.launch_target || '');
     return named ? byId(named.id) : null;
 }
@@ -2955,6 +2986,7 @@ module.exports = {
     isWitcher1EnhancedEdition, applyWitcher1EnhancedEditionFix,
     isRoadRash, applyRoadRashFix,
     isGogOpenMW, applyOpenMWFix,
+    isTheWay, theWayScale,
     findNativeDosbox, dosboxInstallHint, isGogDosGame, applyGogSupportFiles, engineSetting,
     findShippedWrappers,
     gogPlayTasks, setGogLaunchTarget,

@@ -941,6 +941,12 @@ function buildLaunch({ game, gameId, launchExe, isBat, userArgs, allArgs, runtim
  * not exact gamescope pillarboxes rather than stretching, which is the right call for a
  * 4:3 game on a 21:9 display.
  *
+ * `fit: true` asks for a smooth fit instead, for a game whose size goes into the screen an
+ * awkward number of times. Inquisitor's 1024x768 fits 1440 1.875 times, so integer scaling
+ * would leave it at 1x in a small box in the middle of the display; fitted and filtered it
+ * fills the height, pillarboxed. The same mode serves a game handed gamescope at the screen's
+ * own size, where nothing is scaled at all and only the fullscreen matters.
+ *
  * Returns the spec untouched where gamescope is not installed. The game still runs, it is
  * just small, and that is a much better failure than not launching.
  */
@@ -948,10 +954,11 @@ function wrapScaled(spec, scale) {
     if (!spec || !scale || !scale.w || !scale.h) return spec;
     const gs = which('gamescope');
     if (!gs) return spec;
+    const scaling = scale.fit ? ['-S', 'fit', '-F', 'linear'] : ['-S', 'integer', '-F', 'nearest'];
     return {
         cmd: gs,
         args: ['-w', String(scale.w), '-h', String(scale.h),
-               '-f', '-S', 'integer', '-F', 'nearest',
+               '-f', ...scaling,
                '--', spec.cmd, ...spec.args],
         env: spec.env,
         method: `${spec.method}+gamescope`,

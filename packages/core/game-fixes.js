@@ -176,6 +176,39 @@ const FIXES = [
     },
 
     {
+        id: 'inquisitor',
+        title: 'Inquisitor (GOG)',
+        exe: 'inquisitor.exe',
+        symptom: 'The intro video plays, then the screen goes black and stays black.',
+        why:
+            "The game asks for an exclusive 1024x768 fullscreen mode. Under Proton that leaves a "
+            + "black fullscreen window over the game, which keeps running underneath with nothing "
+            + "visible: no crash, no error, the intro video and then black. Set to windowed it draws, "
+            + "but the compositor stretches its 4:3 picture across the whole display. Given a "
+            + "1024x768 display of its own in gamescope it takes its fullscreen mode happily, and "
+            + "gamescope fits the result to the screen, pillarboxed. Integer scaling would not do "
+            + "here: 1440 is not a whole multiple of 768, so the picture would stay at 1x in a box.",
+        env: {},
+        settings: [],
+        scale: { w: 1024, h: 768, fit: true },
+        handledBy: 'a 1024x768 display of its own, fitted to the screen',
+    },
+    {
+        id: 'theway',
+        title: 'The Way (GOG, Linux)',
+        exe: null,                       // handled at launch by app id: its launcher is start.sh
+        symptom: 'Set to fullscreen, it opens in a small window anyway.',
+        why:
+            "A Java game on LWJGL 2, which asks the window manager for fullscreen with the standard "
+            + "X11 request. LWJGL reports success, at the right resolution, while the window stays "
+            + "a window: the request is not honoured on Hyprland. The game is run in gamescope at "
+            + "the resolution chosen in its own settings, which gives it a display of its own to be "
+            + "fullscreen on. A player who set it to windowed gets a window.",
+        env: {},
+        settings: [],
+        handledBy: 'gamescope at the resolution set in the game',
+    },
+    {
         id: 'openmw',
         title: 'OpenMW (GOG)',
         exe: null,                       // handled at launch by app id, not by exe name
