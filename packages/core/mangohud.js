@@ -117,10 +117,15 @@ function env(base = process.env) {
  */
 function wrapSpawn(spec, base = process.env) {
     if (!spec || !installed()) return spec;
-    if (path.basename(String(spec.cmd || '')) === 'gamescope') {
-        if (!which('mangoapp')) return spec;
-        if ((spec.args || []).includes('--mangoapp')) return spec;
-        return { ...spec, args: ['--mangoapp', ...(spec.args || [])] };
+    // gamescope may be the command or sit further in, behind a wrapper such as padrelay.
+    // Either way it is the one to ask, or the variables would reach it as well as the game.
+    // `at` is where --mangoapp goes: 0 for gamescope as the command, else just after it.
+    const args = spec.args || [];
+    const isGs = (a) => path.basename(String(a || '')) === 'gamescope';
+    const at = isGs(spec.cmd) ? 0 : (args.findIndex(isGs) + 1 || null);
+    if (at !== null) {
+        if (!which('mangoapp') || args.includes('--mangoapp')) return spec;
+        return { ...spec, args: [...args.slice(0, at), '--mangoapp', ...args.slice(at)] };
     }
     return { ...spec, env: { ...(spec.env || {}), ...env({ ...base, ...(spec.env || {}) }) } };
 }

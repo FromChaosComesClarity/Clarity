@@ -32,6 +32,7 @@ const gameFixes = require('./game-fixes.js');
 // Which of the children spawned below are allowed to outlive the app, and which are not.
 const shutdown = require('./shutdown.js');
 const mangohud = require('./mangohud.js');
+const padrelay = require('./padrelay.js');
 
 // ── Injected context (set by init) ────────────────────────────────────────────
 let configDir, prefixesDir, logDir, binDir, appImageDir, HOME, db, _onProgress, _onLaunchIssue, _onLaunchProgress, _onGameSession;
@@ -1348,8 +1349,18 @@ async function launchGame(gameId, opts = {}) {
     // runtime gate, or a native title would be blocked on a Proton it never uses.
     if (game.platform === host.nativeOsKey) {
         let native = { ...host.launchNative({ exe: resolvedExe, args: userArgs }), method: 'native' };
-        // The Way asks for fullscreen and never gets it; see applyTheWayFix.
-        if (isTheWay(game) && host.runtime.wrapScaled) native = host.runtime.wrapScaled(native, theWayScale());
+        if (isTheWay(game)) {
+            // Controllers it numbers the Windows way, and fullscreen it asks for and never gets.
+            // The relay goes inside gamescope, not around it: the relay starts the game in a
+            // private namespace, where gamescope could not create its own X server (the socket
+            // directory belongs to nobody in there). Connecting to one from inside works.
+            const relay = padrelay.check(configDir);
+            try { syncTheWayBinds(relay, configDir); }
+            catch (e) { console.error('[launch] The Way: bindings left as they were:', e.message); }
+            if (relay.ok) native = padrelay.wrap(native, relay.helper);
+            else console.log(`[launch] The Way: controllers not relayed (${(relay.reasons || []).join(', ')})`);
+            if (host.runtime.wrapScaled) native = host.runtime.wrapScaled(native, theWayScale());
+        }
         spawnGame(native.cmd, native.args, { cwd: launchCwd, env: baseEnv(native.env), detached: true, stdio: 'ignore' });
         return { ok: true, method: native.method };
     }
@@ -2165,6 +2176,148 @@ function theWayScale(file = path.join(os.homedir(), '.theway', 'settings.pref'))
     const w = Number((gfx.match(/displayWidth="(\d+)"/) || [])[1]);
     const h = Number((gfx.match(/displayHeight="(\d+)"/) || [])[1]);
     return w > 0 && h > 0 ? { w, h, fit: true } : { w: 1280, h: 720, fit: true };
+}
+
+// ── The Way's controllers ────────────────────────────────────────────────────
+// The game reads pads through libGDX's desktop controllers, which number buttons and axes in
+// the order the kernel lists them, and its defaults are the Windows numbering of an Xbox pad
+// (com.ac.libgdx.Xbox: left stick Y on axis 0 and X on axis 1, both triggers on axis 4).
+// Measured with the game's own library on this machine: a PS3 pad reads cross 0, circle 1,
+// triangle 2, square 3, then the shoulders, select, start, PS, the sticks' buttons, and the
+// d-pad as buttons 13 to 16; sticks on axes 0/1 and 3/4, the triggers on 2 and 5. So the
+// stick read sideways, the face buttons and triggers in the wrong places, and the d-pad not at
+// all. Two things no setting can reach: pause is fixed to button 7, which on a PS3 is R2, the
+// trigger that also shoots, and the d-pad is only read as a hat, which a PS3 pad does not have.
+//
+// So the game is run behind padrelay (padrelay.py): every pad reaches it as the same
+// Xbox-layout pad, as Linux's xpad reports one, which puts Start on 7 and the d-pad on a hat.
+// The bindings in its settings are then translated to that layout, once, from whatever they
+// were: the player's own, read as the physical controls they name on the pad connected now,
+// or the untouched Windows defaults. If a later launch cannot be relayed with a pad present,
+// they are translated back, so the game is never left bound to a layout it is not given.
+//
+// A game that has never run has no settings yet, and its first-run defaults (the language
+// especially) are its own to choose, so nothing is written for it: its bindings are translated
+// on the launch after it has saved them.
+const THEWAY_DIR = path.join(os.homedir(), '.theway');
+const THEWAY_MARKER = 'clarity-pad-layout';   // present while the bindings are in relay layout
+
+const RELAY_LAYOUT = { buttons: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'BACK', 'START', 'GUIDE', 'L3', 'R3'],
+                       axes: ['LX', 'LY', 'LT', 'RX', 'RY', 'RT'], hat: true };
+// The Windows build's numbering of an Xbox pad, and its default bindings in slot order:
+// down, up, left, right, action, jump, run, journal, shoot, next weapon, aim down/up/left/right, back.
+const WINDOWS_XBOX = { buttons: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'BACK', 'START', 'L3', 'R3'],
+                       axes: ['LY', 'LX', 'RY', 'RX', 'TRIGGERS'], hat: true };
+const THEWAY_DEFAULT_PADBINDS = [
+    ['PadAxis', 0, false], ['PadAxis', 0, true], ['PadAxis', 1, true], ['PadAxis', 1, false],
+    ['PadButton', 2], ['PadButton', 0], ['PadButton', 4], ['PadButton', 3], ['PadAxis', 4, true],
+    ['PadButton', 4], ['PadAxis', 2, false], ['PadAxis', 2, true], ['PadAxis', 3, true],
+    ['PadAxis', 3, false], ['PadButton', 1],
+];
+const POV_DPAD = { north: 'DPAD_UP', south: 'DPAD_DOWN', west: 'DPAD_LEFT', east: 'DPAD_RIGHT' };
+const DPAD_POV = Object.fromEntries(Object.entries(POV_DPAD).map(([k, v]) => [v, k]));
+
+function parsePadbinds(xml) {
+    const block = xml.match(/<padbinds>([\s\S]*?)<\/padbinds>/);
+    if (!block) return null;
+    return [...block[1].matchAll(/<padbind\b([^>]*)\/>/g)].map(m => {
+        const a = Object.fromEntries([...m[1].matchAll(/(\w+)="([^"]*)"/g)].map(x => [x[1], x[2]]));
+        return { type: a.type, key: Number(a.key), negative: a.isNegative === 'true', dir: a.dir || 'none' };
+    });
+}
+
+function padbindXml(b) {
+    return `<padbind dir="${b.dir || 'none'}" isNegative="${b.negative ? 'true' : 'false'}" key="${b.key}" type="${b.type}"/>`;
+}
+
+// What a binding means on a pad: a button, an axis direction, or a d-pad direction.
+function bindRole(b, layout) {
+    if (b.type === 'PadPov') return POV_DPAD[b.dir] ? { pov: b.dir } : null;
+    if (b.type === 'PadButton') {
+        const r = layout.buttons[b.key];
+        if (!r) return null;
+        if (DPAD_POV[r]) return { pov: DPAD_POV[r] };
+        if (r === 'LT_BTN' || r === 'RT_BTN') return { axis: r.slice(0, 2), negative: false };
+        return { button: r };
+    }
+    if (b.type === 'PadAxis') {
+        const r = layout.axes[b.key];
+        if (!r) return null;
+        if (r === 'TRIGGERS') return { axis: b.negative ? 'RT' : 'LT', negative: false };
+        return { axis: r, negative: b.negative };
+    }
+    return null;
+}
+
+// The binding for that meaning on another pad, or null where it has nothing like it.
+function roleBind(role, layout) {
+    if (!role) return null;
+    if (role.button) {
+        const i = layout.buttons.indexOf(role.button);
+        return i >= 0 ? { type: 'PadButton', key: i, negative: false, dir: 'none' } : null;
+    }
+    if (role.axis) {
+        const i = layout.axes.indexOf(role.axis);
+        if (i >= 0) return { type: 'PadAxis', key: i, negative: !!role.negative, dir: 'none' };
+        const d = layout.buttons.indexOf(role.axis + '_BTN');     // digital-only triggers
+        return d >= 0 ? { type: 'PadButton', key: d, negative: false, dir: 'none' } : null;
+    }
+    if (role.pov) {
+        if (layout.hat) return { type: 'PadPov', key: 0, negative: false, dir: role.pov };
+        const i = layout.buttons.indexOf(POV_DPAD[role.pov]);
+        return i >= 0 ? { type: 'PadButton', key: i, negative: false, dir: 'none' } : null;
+    }
+    return null;
+}
+
+function translateBinds(binds, from, to) {
+    return binds.map(b => roleBind(bindRole(b, from), to) || b);
+}
+
+function isTheWayDefault(binds) {
+    return binds.length === THEWAY_DEFAULT_PADBINDS.length && binds.every((b, i) => {
+        const [type, key, neg] = THEWAY_DEFAULT_PADBINDS[i];
+        return b.type === type && b.key === key && (type !== 'PadAxis' || b.negative === neg);
+    });
+}
+
+function syncTheWayBinds(relay, configDir, dir = THEWAY_DIR) {
+    const file = path.join(dir, 'settings.pref');
+    const marker = path.join(dir, THEWAY_MARKER);
+    let xml;
+    try { xml = fs.readFileSync(file, 'utf8'); } catch { return 'no settings yet'; }
+    const binds = parsePadbinds(xml);
+    if (!binds) return 'no padbinds';
+    const relayed = fs.existsSync(marker);
+    const pad = relay.ok ? (padrelay.describe(configDir).pads || [])[0] : null;
+
+    let next = null, to = null;
+    if (relay.ok && !relayed) {
+        // Into the relay's layout, from the Windows defaults or from the player's own choices
+        // as the physical controls they name on the pad that is connected now.
+        const from = isTheWayDefault(binds) ? WINDOWS_XBOX : pad && { buttons: pad.buttons, axes: pad.axes, hat: pad.hat };
+        if (!from) return 'no pad to read the bindings against';
+        next = translateBinds(binds, from, RELAY_LAYOUT); to = 'relay';
+    } else if (!relay.ok && relayed && (relay.pads || []).length) {
+        // A pad is here but cannot be relayed this time: hand the game its own numbering back.
+        const raw = (padrelay.describe(configDir).pads || [])[0];
+        if (!raw) return 'no pad';
+        next = translateBinds(binds, RELAY_LAYOUT, { buttons: raw.buttons, axes: raw.axes, hat: raw.hat }); to = 'raw';
+    } else {
+        return relayed ? 'already in relay layout' : 'nothing to do';
+    }
+
+    const backup = file + '.clarity-backup';
+    if (!fs.existsSync(backup)) fs.copyFileSync(file, backup);
+    const eol = xml.includes('\r\n') ? '\r\n' : '\n';
+    let i = 0;
+    const out = xml.replace(/(<padbinds>)([\s\S]*?)(<\/padbinds>)/, (_, open, body, close) =>
+        open + body.replace(/<padbind\b[^>]*\/>/g, () => padbindXml(next[i++])) + close);
+    fs.writeFileSync(file, out.replace(/\r?\n/g, eol));
+    if (to === 'relay') fs.writeFileSync(marker, 'Bindings translated by Clarity for its controller relay. Delete this file to have them translated again.\n');
+    else try { fs.unlinkSync(marker); } catch {}
+    console.log(`[launch] The Way: controller bindings translated to the ${to} layout`);
+    return to;
 }
 
 // ── The Witcher: Enhanced Edition (GOG) ──────────────────────────────────────
@@ -2986,7 +3139,7 @@ module.exports = {
     isWitcher1EnhancedEdition, applyWitcher1EnhancedEditionFix,
     isRoadRash, applyRoadRashFix,
     isGogOpenMW, applyOpenMWFix,
-    isTheWay, theWayScale,
+    isTheWay, theWayScale, syncTheWayBinds, translateBinds, parsePadbinds, RELAY_LAYOUT, WINDOWS_XBOX,
     findNativeDosbox, dosboxInstallHint, isGogDosGame, applyGogSupportFiles, engineSetting,
     findShippedWrappers,
     gogPlayTasks, setGogLaunchTarget,
