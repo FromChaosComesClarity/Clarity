@@ -1756,7 +1756,7 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
 // Executables that are never the game. Not used to hide anything, only to sort: the aim is
 // to put the right answer at the top, not to decide for the user and be wrong about SWOS,
 // whose real entry point is called gameLauncher.exe.
-const NOT_THE_GAME = /^(unins|uninst|setup|install|vc_?redist|dxwebsetup|directx|dotnet|oalinst|openal|crash|report|.*ded(icated)?|console|versionmaintainer|dlcmanager|databasebrowser|benchmark|editor|mapper|server)/i;
+const NOT_THE_GAME = /^(unins|uninst|setup|install|vc_?redist|dxwebsetup|directx|dotnet|oalinst|openal|crash|unitycrashhandler|report|.*ded(icated)?|console|versionmaintainer|dlcmanager|databasebrowser|benchmark|editor|mapper|server)/i;
 
 function scanFolderEntries(folder, maxDepth = 3) {
     const out = [];
@@ -1777,7 +1777,7 @@ function scanFolderEntries(folder, maxDepth = 3) {
                     bat: /\.(bat|cmd)$/i.test(e.name),
                     depth,
                 });
-            } else if (e.isDirectory() && depth < maxDepth && !/^(__redist|redist|_?commonredist|directx|dotnet|vcredist)$/i.test(e.name)) {
+            } else if (e.isDirectory() && depth < maxDepth && !/^(_*redist|_*commonredist|directx|dotnet|vcredist)$/i.test(e.name)) {
                 walk(p, depth + 1);
             }
         }
@@ -1836,6 +1836,37 @@ function clearTarget(target, reserved = []) {
     }
     fs.rmSync(target, { recursive: true, force: true });
     return { ok: true };
+}
+
+// The Visual C++ runtimes a release carries for itself, in _Redist, _CommonRedist and the
+// like. Run silently into the prefix when the folder is added, which is what a store does
+// at install time. Only these: DirectX web setups need the network and Proton already
+// provides what they would install, and .NET installers are their own can of worms.
+//
+// The switches follow the installer generation. vc_redist (2015 onwards) and the 2012/2013
+// vcredist bundles are WiX Burn; 2005 to 2010 are older self-extractors that understand /q
+// and nothing else reliably, and Burn takes /q too, so the legacy name gets only that.
+function findFolderRedists(folder, maxDepth = 3) {
+    const out = [];
+    const walk = (dir, depth) => {
+        let entries = [];
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+            const p = path.join(dir, e.name);
+            if (e.isFile() && /^vc_?redist.*\.exe$/i.test(e.name)) {
+                const modern = /^vc_redist/i.test(e.name);
+                out.push({
+                    path: p,
+                    args: modern ? ['/install', '/quiet', '/norestart'] : ['/q'],
+                    label: path.relative(folder, p),
+                });
+            } else if (e.isDirectory() && depth < maxDepth) {
+                walk(p, depth + 1);
+            }
+        }
+    };
+    walk(folder, 0);
+    return out.sort((a, b) => a.label.localeCompare(b.label));
 }
 
 // Register a folder as it stands. Returns the same shape installFromArchive does, so the
@@ -2300,7 +2331,7 @@ function installMod({ recipeId, archivePath, engineRoot, engineExe, dataRows, se
 module.exports = {
     archiveExtensions,
     RECIPES, DATA_SPECS, installMod, listModCandidates, listIwads,
-    scanFolderEntries, addFromFolder, installGameOnEngine, mirrorEngine, readEngines, ENGINES_FILE,
+    scanFolderEntries, findFolderRedists, addFromFolder, installGameOnEngine, mirrorEngine, readEngines, ENGINES_FILE,
     findModFolderName, extractModFolder,
     safeTarget, clearTarget,
     writeEngineSearchPaths,

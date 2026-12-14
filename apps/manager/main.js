@@ -1277,7 +1277,10 @@ const _installedEngine = (ids) => {
 
 // Register an install in both databases. library.db owns the launch (so the shared engine
 // supplies Proton and the prefix); games.db points at it exactly as a GOG title does.
-function _registerCustomInstall(r) {
+// `libraryId` attaches the install to an entry the library already has, a game that was
+// catalogued before it was installed, so it keeps its artwork, notes and playtime instead
+// of gaining a twin.
+function _registerCustomInstall(r, libraryId = null) {
     const gid = `cn_${r.key || r.recipeId}`;
     _installerEngineDb.prepare(`INSERT INTO games (id,title,store,installed,install_path,executable,platform,launch_args)
                               VALUES (?,?,?,1,?,?,?,?)
@@ -1288,8 +1291,8 @@ function _registerCustomInstall(r) {
         .run(gid, r.title, 'custom', r.installPath, r.executable, r.platform, r.launchArgs || null);
 
     const cmd = `installer://launch/${gid}`;
-    const existing = db.prepare('SELECT id FROM games WHERE InstallerGameId=?').get(gid);
-    if (existing) db.prepare('UPDATE games SET Installed=1, LaunchCommand=? WHERE id=?').run(cmd, existing.id);
+    const existing = libraryId ? { id: libraryId } : db.prepare('SELECT id FROM games WHERE InstallerGameId=?').get(gid);
+    if (existing) db.prepare('UPDATE games SET Installed=1, LaunchCommand=?, InstallerGameId=? WHERE id=?').run(cmd, gid, existing.id);
     // OpenBOR is its own category rather than a member of Others, one engine with one
     // rigid layout, the same argument that earned PICO-8 its own place in the library.
     // It stands alone now that the gallery has a filter for it: a game filed under both
@@ -1441,13 +1444,52 @@ ipcMain.handle('custom-folder-scan', (_, folder) => {
     } catch (e) { return { ok: false, error: e.message }; }
 });
 
-ipcMain.handle('custom-folder-add', (_, { folder, executable, title } = {}) => {
+/*
+ * Register the folder, then do what a store install does next: build the Proton prefix
+ * and install the Visual C++ runtimes the folder carries, so the first Play starts the
+ * game rather than a minute of setup.
+ *
+ * `gameId` is the library entry whose Install button started this. Without one, an entry
+ * of the same name that is not installed anywhere is still the same game, and is used
+ * rather than duplicated: a game catalogued under Others before it was on disk is the
+ * usual reason someone reaches for a folder at all.
+ *
+ * The key comes from the library id when there is one, so two entries that happen to
+ * share a title can never end up pointing at one registration.
+ */
+ipcMain.handle('custom-folder-add', async (event, { folder, executable, title, gameId } = {}) => {
     if (!ensureInstallerEngine(true)) return { ok: false, error: 'Installer data could not be created.' };
-    const r = customInstallers.addFromFolder({ folder, executable, title });
+    let entry = null;
+    if (gameId) {
+        entry = db.prepare('SELECT id, Game FROM games WHERE id=?').get(gameId);
+        if (!entry) return { ok: false, error: 'That library entry no longer exists.' };
+    } else if (title) {
+        entry = db.prepare(`SELECT id, Game FROM games
+                            WHERE LOWER(TRIM(Game))=LOWER(TRIM(?))
+                              AND COALESCE(LaunchCommand,'')='' AND COALESCE(InstallerGameId,'')=''`).get(title) || null;
+    }
+    const r = customInstallers.addFromFolder({ folder, executable, title: entry ? entry.Game : title });
     if (!r.ok) return r;
-    try { _registerCustomInstall(r); }
+    if (entry) r.key = `folder_${entry.id}`;
+    let gid;
+    try { gid = _registerCustomInstall(r, entry ? entry.id : null); }
     catch (e) { return { ok: false, error: `Could not add it to the library: ${e.message}` }; }
     invalidateInstallerInstalledCache();
+    r.attached = !!entry;
+
+    if (r.platform === 'windows') {
+        const send = d => { try { event.sender.send('custom-folder-progress', d); } catch {} };
+        try {
+            const setup = await installerEngine.setUpPrefix(gid, {
+                installers: customInstallers.findFolderRedists(folder), onStep: send });
+            r.prefix = setup.prefix;
+            r.redists = setup.installed;
+            r.redistsFailed = setup.failed;
+        } catch (e) {
+            // The game is registered either way; its first launch builds the prefix itself.
+            r.prefixError = e.message;
+        }
+    }
     return r;
 });
 
@@ -1677,7 +1719,13 @@ function _customUninstallPlan(installerGameId) {
         try { return a && b && path.resolve(expandTilde(a)) === path.resolve(expandTilde(b)); } catch { return false; }
     };
 
-    if (recipe && recipe.modFile && recipe.dirName) {
+    // A folder added in place was never Clarity's to delete. A repack on another drive,
+    // a game you keep elsewhere: uninstalling it takes the prefix Clarity built and the
+    // registration, and the folder stays exactly where it was found.
+    const inPlace = /^cn_folder_/i.test(gid);
+    if (inPlace) {
+        notes.push(`${root} stays where it is. Clarity registered it in place and never owned it.`);
+    } else if (recipe && recipe.modFile && recipe.dirName) {
         // A mod: only ever its own folder under the engine's mods/.
         const modDir = path.join(root, 'mods', recipe.dirName);
         if (fs.existsSync(modDir)) paths.push(modDir);
@@ -1749,7 +1797,7 @@ function _customUninstallPlan(installerGameId) {
         for (const o of orphans) if (fs.existsSync(o.path) && !safe.includes(o.path)) safe.push(o.path);
     }
 
-    return { ok: true, gid, title: row.title, paths: safe, notes,
+    return { ok: true, gid, title: row.title, paths: safe, notes, inPlace,
              isMod: !!(recipe && recipe.modFile), orphans: orphans.map(o => o.gid) };
 }
 
@@ -1787,6 +1835,16 @@ ipcMain.handle('custom-uninstall', (_, { gameId, installerGameId } = {}) => {
      * Artwork files are deliberately left where they are: Cleanup in the Danger Zone
      * already sweeps orphaned images, and a reinstall is usually minutes away.
      */
+    /*
+     * Except for a folder added in place: that is a game you have, on disk, that Clarity
+     * was pointed at, the GOG case rather than the recipe case. Its entry stays, with its
+     * artwork and playtime, back to not installed, and Install offers the folder again.
+     */
+    if (plan.inPlace) {
+        if (gameId && db) db.prepare("UPDATE games SET Installed=0, LaunchCommand='', InstallerGameId=NULL WHERE id=?").run(gameId);
+        return { ok: true, removed, notes: plan.notes, entryRemoved: false };
+    }
+
     const libIds = [];
     if (gameId) libIds.push(gameId);
     for (const g of (plan.orphans || [])) {

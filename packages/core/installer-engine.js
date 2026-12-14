@@ -1536,6 +1536,61 @@ async function runRedist(sender, channel, appId, platform, prefixPath, protonPat
     return { ok: true, installed };
 }
 
+/*
+ * Build a game's prefix ahead of its first launch and install the runtimes its folder
+ * carries, the step a store install has and a game added from a folder never had.
+ *
+ * Runs through buildRedistLaunch, so the prefix is made by the same umu-run and Proton
+ * the game will launch with, not by a bare wineboot that Proton would then have to
+ * upgrade. With nothing to install, `wineboot -u` stands in, so the prefix still exists
+ * when this returns. Both measured with GE-Proton 11-5: a 256MB prefix in eight seconds,
+ * and vc_redist.x64.exe /install /quiet into a fresh one in the same eight, with the
+ * VC++ 2022 runtime registered afterwards.
+ *
+ * `installers` is [{ path, args, label }]. One that fails or hangs is reported and
+ * skipped: Proton's own runtime DLLs still cover most games, so a failed redistributable
+ * is a warning, not a reason to refuse the game.
+ */
+async function setUpPrefix(gameId, { installers = [], onStep = () => {} } = {}) {
+    const game = db.prepare('SELECT * FROM games WHERE id = ?').get(gameId);
+    if (!game) throw new Error(`Game "${gameId}" not found in Installer database.`);
+    const prefix = prefixPathForGame(game);
+    const proton = resolveProton(game);
+    host.runtime.assertAvailable(proton);
+
+    const run = async (exePath, exeArgs, cwd) => {
+        const { cmd, args, env } = await host.runtime.buildRedistLaunch({ exePath, exeArgs, prefix, runtimePath: proton });
+        return new Promise(resolve => {
+            const p = spawn(cmd, args, { stdio: 'ignore', env, cwd });
+            // Generous: the first run on a machine may download the runtime umu wraps.
+            const timer = setTimeout(() => { try { p.kill('SIGKILL'); } catch {} resolve(-1); }, 10 * 60000);
+            p.on('close', code => { clearTimeout(timer); resolve(code); });
+            p.on('error', () => { clearTimeout(timer); resolve(-1); });
+        });
+    };
+
+    fs.mkdirSync(prefixesDir, { recursive: true });
+    const failed = [];
+    if (!installers.length) {
+        onStep({ percent: 0, message: 'Building the Proton prefix...' });
+        const code = await run('wineboot', ['-u'], prefixesDir);
+        if (code !== 0) throw new Error(`The Proton prefix could not be built (exit ${code}).`);
+    }
+    for (const [i, inst] of installers.entries()) {
+        onStep({ percent: Math.round(i / installers.length * 100),
+                 message: i === 0 ? `Building the Proton prefix and installing ${inst.label}...` : `Installing ${inst.label}...` });
+        const code = await run(inst.path, inst.args, path.dirname(inst.path));
+        // 3010 is Microsoft's "installed, restart required", a success under Wine, and 1638
+        // is "a newer version is already installed", which a folder with an older runtime
+        // gets once something else has put a newer one in. The same version again returns 0
+        // (measured: vc_redist.x64.exe run twice into one prefix).
+        if (![0, 3010, 1638].includes(code)) failed.push(inst.label);
+    }
+    if (!fs.existsSync(path.join(prefix, 'pfx'))) throw new Error('The Proton prefix was not created.');
+    onStep({ percent: 100, message: 'Prefix ready.' });
+    return { prefix, installed: installers.length - failed.length, failed };
+}
+
 async function injectGogRegistry(game, prefix, proton) {
     const installPath = expandTilde(game.install_path || '');
     if (!installPath || !game.app_id) return;
@@ -3130,7 +3185,7 @@ module.exports = {
     scanProtonVersions, resolveProton, isProtonDir, diagnoseLaunchFailure,
     GOG_CLIENT_ID, GOG_CLIENT_SECRET, GOG_REDIRECT_URI,
     syncSharedDb, headlessInstall, headlessUninstall, launchGame, runLegendary, prefixPathForGame,
-    getGameInstallInfo, runRedist, injectGogRegistry, gogFetch, getGogToken,
+    getGameInstallInfo, runRedist, setUpPrefix, injectGogRegistry, gogFetch, getGogToken,
     writeGogAuthConfig, releaseGogAuthConfig, findGogInstallResult, findLinuxGameExe,
     getDiskSpace, gogInstallInfo, epicInstallInfo, epicListUpdates, syncOwnedLibrary, cancelActiveInstall, pauseActiveInstall,
     gogListDlcs, gogInstalledDlcs,

@@ -25,6 +25,11 @@ function openAddCmdDialog(gameId, gameName) {
         await loadGames();
     };
     document.getElementById('add-cmd-cancel').onclick = () => modal.classList.remove('active');
+    document.getElementById('add-cmd-windows').onclick = () => {
+        modal.classList.remove('active');
+        addWindowsGameFromFolder({ gameId, title: gameName })
+            .catch(e => showAlert(`Something went wrong.\n\n${e && e.message ? e.message : e}`));
+    };
 }
 
 function openAddGameDialog() {
@@ -49,10 +54,12 @@ function openAddGameDialog() {
         await loadGames();
     };
     document.getElementById('add-cmd-cancel').onclick = close;
-    document.getElementById('add-cmd-installer').onclick = async () => {
+    // A new game from a folder: the typed title, if any, becomes the suggested name.
+    document.getElementById('add-cmd-windows').onclick = () => {
         const name = nameInput.value.trim();
         close();
-        if (name) { const r = await window.api.addGame(name); if (r.success) await loadGames(); }
+        addWindowsGameFromFolder({ title: name })
+            .catch(e => showAlert(`Something went wrong.\n\n${e && e.message ? e.message : e}`));
     };
 }
 
@@ -337,9 +344,14 @@ document.getElementById('custom-search')?.addEventListener('input', (e) => {
 
 // ── Adding a Windows game from a folder you already have ─────────────────────
 // The same machinery, minus the download: scan for what could start the game, let the user
-// confirm which, and register the folder where it sits without copying anything.
-async function addWindowsGameFromFolder() {
-    const picked = await window.api.customFolderPick();
+// confirm which, and register the folder where it sits without copying anything. Then the
+// prefix is built and the folder's own Visual C++ runtimes go into it, with the install
+// window showing it happen, because that is the part that takes a few seconds.
+//
+// From a library entry's Install button, `gameId` is that entry: the name question goes,
+// since the entry already has one, and the folder attaches to it rather than adding a twin.
+async function addWindowsGameFromFolder({ gameId = null, title = '' } = {}) {
+    const picked = await window.api.customFolderPick(title ? `Select the folder ${title} lives in` : undefined);
     if (!picked || !picked.ok) return;
 
     const scan = await window.api.customFolderScan(picked.path);
@@ -350,8 +362,8 @@ async function addWindowsGameFromFolder() {
     }
 
     const chosen = await pickRunOptions({
-        title: 'Add a game from a folder',
-        okLabel: 'Add to Library',
+        title: gameId ? `Install ${title}` : 'Add a game from a folder',
+        okLabel: gameId ? 'Install' : 'Add to Library',
         radios: [{
             id: 'entry',
             header: 'What starts the game?',
@@ -362,17 +374,66 @@ async function addWindowsGameFromFolder() {
                 sub: `${e.dir ? e.dir + ' · ' : ''}${_fmtBytes(e.size)}${e.junk ? ' · probably not the game' : ''}`,
             })),
         }],
-        nameInput: { label: 'Name in your library', value: scan.suggestedTitle },
+        nameInput: gameId ? null : { label: 'Name in your library', value: title || scan.suggestedTitle },
     });
     if (!chosen || !chosen.choices.entry) return;
 
+    const name = gameId ? title : (chosen.name || title || scan.suggestedTitle);
+    const windows = !/\.sh$/i.test(chosen.choices.entry);
+    const $ = id => document.getElementById(id);
+    if (windows) {
+        $('gi-title').textContent = name;
+        $('gi-config').style.display = 'none';
+        $('gi-progress').style.display = '';
+        $('gi-bar').style.width = '0%';
+        $('gi-step').textContent = 'SETTING UP'; $('gi-step').style.color = 'var(--accent)';
+        $('gi-msg').textContent = 'Registering the folder...';
+        $('gi-install').style.display = 'none';
+        $('gi-cancel').textContent = 'Working...'; $('gi-cancel').disabled = true;
+        $('gi-cancel').onclick = null;
+        $('modal-installer-install').classList.add('active');
+    }
+
     const res = await window.api.customFolderAdd({
-        folder: picked.path, executable: chosen.choices.entry, title: chosen.name || scan.suggestedTitle,
+        folder: picked.path, executable: chosen.choices.entry, title: name, gameId,
     });
-    if (!res || !res.ok) { showAlert((res && res.error) || 'Could not add that folder.'); return; }
-    showAlert(`${res.title} was added to your library.\n\nIt runs ${res.executable} from the folder where it already lives, nothing was copied.`);
-    loadGames();
+    await loadGames();
+    // Install was pressed on this game's page: show it with Play where Install was.
+    if (gameId && String(currentGameId) === String(gameId) && document.getElementById('view-gamepage')?.classList.contains('active')) {
+        const fresh = allGames.find(g => String(g.id) === String(gameId));
+        if (fresh) openGamepage(fresh);
+    }
+
+    const lines = [];
+    if (res && res.ok) {
+        lines.push(`It runs ${res.executable} from the folder where it already lives. Nothing was copied.`);
+        if (res.platform === 'windows') {
+            if (res.prefixError) lines.push(`The prefix could not be prepared now (${res.prefixError}). The first Play builds it instead.`);
+            else lines.push(res.redists
+                ? `Proton prefix built, with ${res.redists} Visual C++ runtime${res.redists === 1 ? '' : 's'} from the folder installed.`
+                : 'Proton prefix built.');
+            if (res.redistsFailed && res.redistsFailed.length) lines.push(`Did not install: ${res.redistsFailed.join(', ')}. Proton's own runtime usually covers it.`);
+        }
+    }
+    if (!windows) {
+        if (!res || !res.ok) showAlert((res && res.error) || 'Could not add that folder.');
+        else showAlert(`${res.title} ${res.attached ? 'is installed' : 'was added to your library'}.\n\n${lines.join('\n\n')}`);
+        return;
+    }
+    $('gi-bar').style.width = '100%';
+    $('gi-step').textContent = res && res.ok ? (res.prefixError ? 'INSTALLED, PREFIX PENDING' : 'READY TO PLAY') : 'FAILED';
+    $('gi-step').style.color = res && res.ok ? (res.prefixError ? '#ffa726' : '#66bb6a') : '#ef5350';
+    $('gi-msg').textContent = res && res.ok ? lines.join(' ') : ((res && res.error) || 'Could not add that folder.');
+    $('gi-cancel').textContent = 'Close'; $('gi-cancel').disabled = false;
+    $('gi-cancel').onclick = () => $('modal-installer-install').classList.remove('active');
 }
+
+window.api.onCustomFolderProgress?.(d => {
+    const pr = document.getElementById('gi-progress');
+    if (!pr || pr.style.display === 'none') return;
+    if (typeof d.percent === 'number') document.getElementById('gi-bar').style.width = Math.max(0, Math.min(100, d.percent)) + '%';
+    if (d.message) document.getElementById('gi-msg').textContent = d.message;
+});
 
 document.getElementById('btn-custom-folder')?.addEventListener('click', () =>
     addWindowsGameFromFolder().catch(e => showAlert(`Something went wrong.\n\n${e && e.message ? e.message : e}`)));
@@ -1764,7 +1825,10 @@ async function openCustomUninstall(game) {
     for (const n of plan.notes || []) lines.push(n);
     if (!plan.paths.length && !(plan.notes || []).length) lines.push('Nothing is left on disk.');
     // Worth saying out loud: this is not a "mark it as not installed", the row goes.
-    if (!plan.entryOnly) {
+    if (plan.inPlace) {
+        lines.push('');
+        lines.push('It stays in your library as not installed, and Install points it at a folder again.');
+    } else if (!plan.entryOnly) {
         lines.push('');
         lines.push('It also leaves your library. Installing it again makes a fresh entry.');
     }
