@@ -237,6 +237,7 @@ contextBridge.exposeInMainWorld('api', {
                                 customFolderPick: (title) => ipcRenderer.invoke('custom-folder-pick', title),
                                 customFolderScan: (folder) => ipcRenderer.invoke('custom-folder-scan', folder),
                                 customFolderAdd:  (payload) => ipcRenderer.invoke('custom-folder-add', payload),
+                                onCustomFolderProgress: (cb) => ipcRenderer.on('custom-folder-progress', (e, d) => cb(d)),
                                 customRunOptions: (installerGameId) => ipcRenderer.invoke('custom-run-options', installerGameId),
                                 customEngineOptions:(installerGameId) => ipcRenderer.invoke('custom-engine-options', installerGameId),
                                 customSetEngine: (installerGameId, exe) => ipcRenderer.invoke('custom-set-engine', installerGameId, exe),
