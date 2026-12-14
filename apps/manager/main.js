@@ -409,6 +409,26 @@ app.whenReady().then(() => {
         // had no filter of their own and the tag alone would have hidden them from every view.
         // It has one now, so the crutch comes off and they stop appearing under Others too.
         try { db.prepare("UPDATE games SET Store = 'OpenBOR' WHERE Store = 'OpenBOR, Others'").run(); } catch(e) {}
+        // Repair rows a Steam purchase was merged into before foldSteamInto existed: an Others
+        // entry that had no launcher became "Others, Steam" with the Steam launcher only in
+        // LaunchCommands and an empty primary, so Clarity offered Install for an installed
+        // game. settleLaunchers is the same rule the merge applies now, so this is idempotent.
+        try {
+            const rows = db.prepare(
+                "SELECT id, Store, LaunchCommand, LaunchCommands FROM games " +
+                "WHERE ((LaunchCommand IS NULL OR LaunchCommand = '') AND LaunchCommands IS NOT NULL AND LaunchCommands NOT IN ('', '[]')) " +
+                "   OR (LOWER(Store) LIKE '%others%' AND Store LIKE '%,%')"
+            ).all();
+            const fix = db.prepare("UPDATE games SET Store=?, LaunchCommand=?, LaunchCommands=? WHERE id=?");
+            for (const r of rows) {
+                const launchers = rowLaunchers(r);
+                if (!launchers.length) continue;
+                const stores = (r.Store || '').split(',').map(x => x.trim()).filter(Boolean);
+                const t = settleLaunchers(stores, launchers, r.LaunchCommand);
+                if (t.Store !== r.Store || t.LaunchCommand !== (r.LaunchCommand || '') || t.LaunchCommands !== r.LaunchCommands)
+                    fix.run(t.Store, t.LaunchCommand, t.LaunchCommands, r.id);
+            }
+        } catch(e) {}
         try {
             db.prepare(`CREATE TRIGGER IF NOT EXISTS auto_store_others
                 AFTER INSERT ON games
@@ -2677,6 +2697,58 @@ function isSteamInfraApp(name) {
     return /^(Proton\b|Steam Linux Runtime|Steamworks Common Redistributables)/i.test(name || '');
 }
 
+// Fold a Steam copy into an existing library row (an earlier Others, GOG or Epic entry for
+// the same game). The Steam launcher joins the row's launchers and the Steam tag joins its
+// stores, then settleLaunchers decides what the row now is.
+//
+// ⚠️ The row may have no launcher at all. Metadata lookups give hand-added Others entries a
+// SteamAppID long before the game is bought, so the purchase arrives here matched by that
+// id onto a row with nothing to run. Appending Steam as a secondary launcher left the
+// primary command empty, which every Play/Install check reads as "not installed": Install
+// offered for a game Steam had installed, and Uninstall routed to Steam. Such a row's own
+// Installed flag means nothing either, so the Steam answer replaces it rather than ORing.
+function foldSteamInto(row, appid, launchCommand, isInstalled) {
+    const launchers = rowLaunchers(row);
+    const hadLauncher = launchers.length > 0;
+    if (!launchers.some(l => l.cmd === launchCommand)) launchers.push({ label: 'Steam', cmd: launchCommand });
+    const stores = (row.Store || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (!stores.some(s => s.toLowerCase() === 'steam')) stores.push('Steam');
+    const settled = settleLaunchers(stores, launchers, row.LaunchCommand);
+    db.prepare("UPDATE games SET Store=?, SteamAppID=?, Installed=?, LaunchCommand=?, LaunchCommands=? WHERE id=?")
+      .run(settled.Store, appid,
+           hadLauncher ? Math.max(isInstalled, row.Installed || 0) : isInstalled,
+           settled.LaunchCommand, settled.LaunchCommands, row.id);
+}
+
+// A row's stored launchers, [{ label, cmd }]: LaunchCommands plus the primary if it is missing.
+function rowLaunchers(row) {
+    let launchers = [];
+    try { launchers = JSON.parse(row.LaunchCommands || '[]'); } catch {}
+    launchers = Array.isArray(launchers) ? launchers.filter(l => l && l.cmd) : [];
+    if (row.LaunchCommand && !launchers.some(l => l.cmd === row.LaunchCommand))
+        launchers.unshift({ label: guessLauncherLabel(row.LaunchCommand), cmd: row.LaunchCommand });
+    return launchers;
+}
+
+// The Store / LaunchCommand / LaunchCommands a row should carry for this set of launchers.
+//   • The primary command is kept if it has one, otherwise the first launcher takes over:
+//     an empty primary beside a populated list is the not-installed state described above.
+//   • "Others" means a hand-added entry. It goes once every launcher belongs to a store,
+//     and stays while a custom one is there to justify it (a local Linux build beside Steam).
+//   • A single launcher is stored the way a single-store row is: primary only, no list.
+function settleLaunchers(stores, launchers, primary) {
+    let tags = stores;
+    if (launchers.length && launchers.every(l => launcherStore(l.cmd))) {
+        const kept = tags.filter(s => s.toLowerCase() !== 'others');
+        if (kept.length) tags = kept;
+    }
+    return {
+        Store: tags.join(', '),
+        LaunchCommand: primary || launchers[0]?.cmd || '',
+        LaunchCommands: launchers.length > 1 ? JSON.stringify(launchers) : null,
+    };
+}
+
 // Upsert one Steam game (by appid) into the library. Returns 'added' | 'updated' | null.
 // Shared by the Web-API import loop (sync-steam) and the local-appmanifest fallback scan,
 // so both paths get identical dedup/cross-store-merge behaviour.
@@ -2695,8 +2767,7 @@ function upsertSteamGame(appid, rawName) {
     ).get(launchCommand, appid);
 
     if (existing) {
-        const existingCmd = existing.LaunchCommand || '';
-        if (/steam:\/\/rungameid/i.test(existingCmd)) {
+        if (/steam:\/\/rungameid/i.test(existing.LaunchCommand || '')) {
             // Pure Steam update, refresh SteamAppID and install status
             db.prepare("UPDATE games SET SteamAppID=?, Installed=? WHERE id=?")
               .run(appid, isInstalled, existing.id);
@@ -2706,39 +2777,12 @@ function upsertSteamGame(appid, rawName) {
                 "SELECT * FROM games WHERE LOWER(TRIM(Game))=LOWER(TRIM(?)) AND id != ? AND Store NOT LIKE '%Steam%'"
             ).get(name, existing.id);
             if (sibling) {
-                let launchers = [];
-                try { launchers = JSON.parse(sibling.LaunchCommands || '[]'); } catch(e) {}
-                if (launchers.length === 0 && sibling.LaunchCommand) {
-                    launchers.push({ label: guessLauncherLabel(sibling.LaunchCommand), cmd: sibling.LaunchCommand });
-                }
-                if (!launchers.some(l => l.cmd === launchCommand)) {
-                    launchers.push({ label: 'Steam', cmd: launchCommand });
-                }
-                const storeArr = (sibling.Store || '').split(',').map(s => s.trim()).filter(Boolean);
-                if (!storeArr.some(s => s.toLowerCase() === 'steam')) storeArr.push('Steam');
-                db.prepare("UPDATE games SET Store=?, SteamAppID=?, Installed=?, LaunchCommands=? WHERE id=?")
-                  .run(storeArr.join(', '), appid,
-                       Math.max(isInstalled, sibling.Installed || 0),
-                       JSON.stringify(launchers), sibling.id);
+                foldSteamInto(sibling, appid, launchCommand, isInstalled);
                 carryNotes(existing, sibling);
                 db.prepare("DELETE FROM games WHERE id=?").run(existing.id);
             }
         } else {
-            // Cross-store merge, append Steam launcher to LaunchCommands, keep existing as primary
-            let launchers = [];
-            try { launchers = JSON.parse(existing.LaunchCommands || '[]'); } catch(e) {}
-            if (launchers.length === 0 && existingCmd) {
-                launchers.push({ label: guessLauncherLabel(existingCmd), cmd: existingCmd });
-            }
-            if (!launchers.some(l => l.cmd === launchCommand)) {
-                launchers.push({ label: 'Steam', cmd: launchCommand });
-            }
-            const storeArr = (existing.Store || '').split(',').map(s => s.trim()).filter(Boolean);
-            if (!storeArr.some(s => s.toLowerCase() === 'steam')) storeArr.push('Steam');
-            db.prepare("UPDATE games SET Store=?, SteamAppID=?, Installed=?, LaunchCommands=? WHERE id=?")
-              .run(storeArr.join(', '), appid,
-                   Math.max(isInstalled, existing.Installed || 0),
-                   JSON.stringify(launchers), existing.id);
+            foldSteamInto(existing, appid, launchCommand, isInstalled);
         }
         return 'updated';
     }
@@ -2750,21 +2794,7 @@ function upsertSteamGame(appid, rawName) {
     ).get(name);
 
     if (titleMatch) {
-        const existingCmd = titleMatch.LaunchCommand || '';
-        let launchers = [];
-        try { launchers = JSON.parse(titleMatch.LaunchCommands || '[]'); } catch(e) {}
-        if (launchers.length === 0 && existingCmd) {
-            launchers.push({ label: guessLauncherLabel(existingCmd), cmd: existingCmd });
-        }
-        if (!launchers.some(l => l.cmd === launchCommand)) {
-            launchers.push({ label: 'Steam', cmd: launchCommand });
-        }
-        const storeArr = (titleMatch.Store || '').split(',').map(s => s.trim()).filter(Boolean);
-        if (!storeArr.some(s => s.toLowerCase() === 'steam')) storeArr.push('Steam');
-        db.prepare("UPDATE games SET Store=?, SteamAppID=?, Installed=?, LaunchCommands=? WHERE id=?")
-          .run(storeArr.join(', '), appid,
-               Math.max(isInstalled, titleMatch.Installed || 0),
-               JSON.stringify(launchers), titleMatch.id);
+        foldSteamInto(titleMatch, appid, launchCommand, isInstalled);
         return 'updated';
     }
 
