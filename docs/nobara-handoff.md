@@ -6,6 +6,8 @@ measured against.
 
 ## Status, 2026-12-20, from the Nobara machine
 
+Release handoff for the Omarchy machine: `docs/nobara-release-handoff.md`.
+
 Built on this branch: the tools card, the dnf adapter, the missing-gamescope warning, the GPU
 report, the tuning report, the power profile, and a KDE colour bridge (Jose asked for it). See "On
 every Linux desktop" in `omarchy-features.md`.
