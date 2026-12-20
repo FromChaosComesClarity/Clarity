@@ -288,10 +288,14 @@ const desktop = {
         };
     })(),
     // Omarchy: still host.id === 'linux', so this is a desktop-level integration sitting
-    // beside the KWin one rather than a platform backend. Both modules gate themselves,
-    // on Nobara, isOmarchy() is false and every surface they feed simply does not appear.
+    // beside the KWin one rather than a platform backend. Both modules gate themselves:
+    // elsewhere isOmarchy() is false and the surfaces only Omarchy has do not appear.
     omarchy: require('../omarchy.js'),
     omarchyTheme: require('../omarchy-theme.js'),
+    // What every Linux host has an answer for: which gaming tools are installed.
+    gamingStack: require('../gaming-stack.js'),
+    // The palette this desktop is wearing, from whichever bridge can read one, or null.
+    desktopTheme: () => [require('../omarchy-theme.js'), require('../kde-theme.js')].find(t => t.isSupported()) || null,
 };
 
 // ── Steam ────────────────────────────────────────────────────────────────────
@@ -684,6 +688,10 @@ function resolveRuntime(game) {
 // distributions ship it as a dependency of things that never use it, so the test is whether
 // any ICD (installable client driver) is registered. That is exactly what DXVK needs to find.
 //
+// ⚠️ A registered driver is still not proof. Mesa installs every driver it has on every machine,
+// the software one included, and Haswell's own stops at Vulkan 1.2 where DXVK wants 1.3. So when
+// vulkaninfo is there to ask, its answer about the real GPU can overrule the files.
+//
 // Locations are the Vulkan loader's own search path, so this works on any distribution rather
 // than the handful we happen to have seen. VK_DRIVER_FILES / VK_ICD_FILENAMES override it all,
 // and are honoured first for the same reason the CA-bundle code honours a user's own setting.
@@ -705,7 +713,7 @@ function hasVulkan() {
             try { if (fs.readdirSync(d).some(f => f.endsWith('.json'))) return true; } catch {}
         }
         return false;
-    })();
+    })() && !['none', 'old'].includes(require('../gaming-stack.js').vulkanStatusSync().level);
     _vulkanCache = hit;
     return hit;
 }
@@ -736,8 +744,8 @@ function diagnose(log, protonPath) {
                 'needs a specific Proton build. PROTON_USE_WINED3D=1 forces the OpenGL path and is worth ' +
                 'trying under the game\'s own environment variables.' }
             : { code: 'NO_VULKAN', message:
-                'The game crashed inside the Direct3D layer. On a GPU with no Vulkan support that is ' +
-                'expected, Proton renders Direct3D through DXVK, which requires it. Setting ' +
+                'The game crashed inside the Direct3D layer. On a GPU with no Vulkan support, or too ' +
+                'old a version of it, that is expected: Proton renders Direct3D through DXVK, which requires it. Setting ' +
                 'PROTON_USE_WINED3D=1 for this game switches to OpenGL and often works on older hardware.' };
 
     // The game had a display and lost it, which is a different failure from never having had
@@ -776,7 +784,7 @@ function diagnose(log, protonPath) {
     if (!hasVulkan() && /fsync: up and running/i.test(t) && !/vulkan|dxvk|d3d11|opengl|wined3d/i.test(t))
         return { code: 'NO_VULKAN', message:
             'The game started and closed immediately with no graphics output. The usual cause is a ' +
-            'GPU with no Vulkan support, Proton renders Direct3D through DXVK, which requires it. ' +
+            'GPU with no Vulkan support, or too old a version of it: Proton renders Direct3D through DXVK, which requires it. ' +
             'Setting PROTON_USE_WINED3D=1 for this game switches to OpenGL and often works on older ' +
             'hardware. Add it under the game\'s own environment variables.' };
 
@@ -947,13 +955,14 @@ function buildLaunch({ game, gameId, launchExe, isBat, userArgs, allArgs, runtim
  * fills the height, pillarboxed. The same mode serves a game handed gamescope at the screen's
  * own size, where nothing is scaled at all and only the fullscreen matters.
  *
- * Returns the spec untouched where gamescope is not installed. The game still runs, it is
- * just small, and that is a much better failure than not launching.
+ * Where gamescope is not installed the command is left as it was, with `missingTool` set so
+ * the launcher can tell the player. The game still runs, it is just small, and that is a much
+ * better failure than not launching, but not one to have in silence.
  */
 function wrapScaled(spec, scale) {
     if (!spec || !scale || !scale.w || !scale.h) return spec;
     const gs = which('gamescope');
-    if (!gs) return spec;
+    if (!gs) return { ...spec, missingTool: 'gamescope' };   // the caller says so, see launchGame
     const scaling = scale.fit ? ['-S', 'fit', '-F', 'linear'] : ['-S', 'integer', '-F', 'nearest'];
     return {
         cmd: gs,

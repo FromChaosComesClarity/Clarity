@@ -8,6 +8,7 @@ const host = require('../../packages/core/platform/index.js');
 const shutdown = require('../../packages/core/shutdown.js');
 const mangohud = require('../../packages/core/mangohud.js');
 const steamLaunchOptions = require('../../packages/core/steam-launch-options.js');
+const steamD3d = require('../../packages/core/steam-d3d.js');
 const { installQuitHook } = require('../../packages/core/quit.js');
 const scrapeCore = require('../../packages/core/scrape.js');
 const desktopDescriptor = require('../../packages/core/desktop-descriptor.js');
@@ -1170,7 +1171,7 @@ ipcMain.handle('set-game-display', (_, index) => {
 // rather than throwing.
 const omarchy = host.desktop?.omarchy || null;
 
-ipcMain.handle('omarchy-status', () => {
+function omarchyStatus() {
     if (!omarchy?.isOmarchy?.()) return { detected: false, hyprland: !!omarchy?.isHyprland?.() };
     return {
         detected: true,
@@ -1184,7 +1185,33 @@ ipcMain.handle('omarchy-status', () => {
         // Emulation belongs to EmuLatte; this app never offers RetroArch.
         installers: omarchy.installerStatus().filter(i => !i.emulation),
     };
+}
+ipcMain.handle('omarchy-status', omarchyStatus);
+
+// The same report for every other Linux host: the tools, the packages, the tuning, and what the
+// GPU can do. On Omarchy it is omarchy-status's own answer, so there is one place to ask.
+const gamingStack = host.desktop?.gamingStack || null;
+ipcMain.handle('gaming-stack-status', async () => {
+    if (!gamingStack) return { supported: false };
+    if (omarchy?.isOmarchy?.()) return { supported: true, omarchy: true, canInstall: true, ...omarchyStatus() };
+    return { supported: true, omarchy: false, hyprland: !!omarchy?.isHyprland?.(),
+             ...gamingStack.status(), vulkan: await gamingStack.vulkanStatus() };
 });
+
+ipcMain.handle('gaming-stack-install', (_, keys) => {
+    if (!gamingStack) return { ok: false, error: 'Not supported on this system.' };
+    const list = Array.isArray(keys) ? keys.map(String) : [];
+    return omarchy?.isOmarchy?.() ? omarchy.openInstallTerminal(list) : gamingStack.openInstallTerminal(list);
+});
+
+// A game that started without a tool its recipe depends on. Not a failure, so it does not go
+// through reportLaunchFailure, and the renderer says it once per game per session.
+function reportMissingTool(installerGameId, r) {
+    if (!r?.missingTool) return;
+    let title = '';
+    try { title = _installerEngineDb?.prepare('SELECT title FROM games WHERE id=?').get(installerGameId)?.title || ''; } catch {}
+    broadcast('game-launch-degraded', { title, tool: r.missingTool });
+}
 
 // Both of these open a terminal and return immediately, the install itself is the user's,
 // running under their own sudo, and its outcome shows up on the next status read.
@@ -2292,7 +2319,11 @@ ipcMain.handle('list-recipes', () => {
             mine.get(r.RecipeId).push(r.Game);
         }
     } catch {}
-    return gameFixes.listFixes().map(f => ({ ...f, inLibrary: mine.get(f.id) || [] }));
+    const has = host.desktop?.gamingStack?.which;
+    return gameFixes.listFixes().map(f => ({
+        ...f, inLibrary: mine.get(f.id) || [],
+        missing: has ? f.needs.filter(n => !has(n)) : [],
+    }));
 });
 
 ipcMain.handle('scan-cover-marks', (_, opts) => {
@@ -4711,7 +4742,7 @@ ipcMain.on('launch-game', (event, cmd, launchArgs, executable, gameId) => {
         if (ensureInstallerEngine()) {
             _ensureGdxDriveMapping(gid);
             installerEngine.launchGame(gid, { ...(launchArgs !== undefined ? { launchArgs } : {}), ...(executable ? { executable } : {}), mangohud: overlay(gid) })
-                .then(r => console.log('[launch-game] launched via', r?.method))
+                .then(r => { console.log('[launch-game] launched via', r?.method); reportMissingTool(gid, r); })
                 .catch(e => { console.error('[launch-game] installer launch failed:', e.message); reportLaunchThrow(gid, e); });
         } else {
             spawnInstaller(['launch', gid]); // fallback if installer DB not found
@@ -4729,7 +4760,7 @@ ipcMain.on('launch-game', (event, cmd, launchArgs, executable, gameId) => {
             // Launch in-process via the shared engine (no AppImage self-spawn).
             if (ensureInstallerEngine()) {
                 installerEngine.launchGame(gId, { mangohud: overlay(gId) })
-                    .then(r => console.log('[launch-game] launched via', r?.method))
+                    .then(r => { console.log('[launch-game] launched via', r?.method); reportMissingTool(gId, r); })
                     .catch(e => { console.error('[launch-game] installer launch failed:', e.message); reportLaunchThrow(gId, e); });
             } else {
                 spawnInstaller(['launch', gId]); // fallback if installer DB not found
@@ -4771,6 +4802,7 @@ ipcMain.on('launch-game', (event, cmd, launchArgs, executable, gameId) => {
         shellEnv = { ...process.env, ...m.env };
     }
     const child = spawn(shellCmd, [], { shell: true, detached: true, stdio: 'ignore', env: shellEnv });
+    watchSteamLaunch(cmd);
     shutdown.track(child, { kind: 'game' });
     child.unref();
 });
@@ -4786,16 +4818,28 @@ function _steamOverlayWanted() {
     return new Set(rows.filter(r => mangohud.wantedFor(db, r)).map(r => String(r.SteamAppID)));
 }
 
+// Steam games switched to OpenGL, by app id. See "Steam games on an old GPU" below.
+function _steamOpenGLWanted() {
+    try { return new Set(JSON.parse(db.prepare("SELECT value FROM settings WHERE key='steam_opengl'").get()?.value || '[]').map(String)); }
+    catch { return new Set(); }
+}
+
 let _steamOverlayTimer = null;
 let _steamOverlayLast = null;   // the last sync's result, for the settings card
 
+// Both things Clarity keeps in Steam's launch options, written in one pass while Steam is closed.
 function syncSteamOverlay() {
-    let r;
+    let r, g;
     try { r = steamLaunchOptions.sync(db, _steamOverlayWanted()); }
     catch (e) { r = { ok: false, error: e.message }; }
+    try { g = steamLaunchOptions.sync(db, _steamOpenGLWanted(), { feature: 'opengl' }); }
+    catch (e) { g = { ok: false, error: e.message }; }
     _steamOverlayLast = { ...r, at: Date.now() };
     if (r.ok && (r.added || r.removed)) console.log(`[mangohud] Steam launch options: ${r.added} added, ${r.removed} taken off`);
     if (r.error) console.error('[mangohud] Steam launch options:', r.error);
+    if (g.ok && (g.added || g.removed)) console.log(`[opengl] Steam launch options: ${g.added} added, ${g.removed} taken off`);
+    if (g.error) console.error('[opengl] Steam launch options:', g.error);
+    r = { ...r, pending: r.pending || g.pending, openglPending: !!g.pending, openglError: g.error || '' };
 
     // Steam is open: look again every so often, and apply the moment it closes.
     if (r.pending && !_steamOverlayTimer) {
@@ -4870,6 +4914,72 @@ ipcMain.handle('mangohud-steam-apply-now', async () => {
         syncSteamOverlay();
     }
     return _mangohudStatus();
+});
+
+// ── Steam games on an old GPU ─────────────────────────────────────────────
+// Below Vulkan 1.3 Proton's Direct3D layers cannot start, and a Windows game built for Direct3D
+// 11 or 12 shows its splash screen and quits. Proton can render through OpenGL instead
+// (PROTON_USE_WINED3D=1), and for a Steam game that has to go into its launch options. The
+// failure is read from the logs Unity games leave in their prefix (steam-d3d.js): at startup,
+// for games started from Steam itself, and shortly after Clarity starts one.
+let _steamD3dGpu = null;
+async function steamGpuLimited() {
+    if (_steamD3dGpu === null) {
+        try { _steamD3dGpu = await host.desktop.gamingStack.vulkanStatus(); } catch { _steamD3dGpu = { level: 'unknown' }; }
+    }
+    return ['old', 'none'].includes(_steamD3dGpu.level) ? _steamD3dGpu : null;
+}
+
+async function checkSteamD3d({ appids = null, since } = {}) {
+    if (!db || !host.desktop?.gamingStack) return;
+    const gpu = await steamGpuLimited();
+    if (!gpu) return;
+    const done = _steamOpenGLWanted();
+    let found = [];
+    try { found = steamD3d.failures(host.steamLibraryPaths(), { since, appids }).filter(f => !done.has(f.appid)); }
+    catch (e) { console.error('[steam-d3d]', e.message); return; }
+    if (!found.length) return;
+    const names = found.map(f => {
+        try { return db.prepare('SELECT Game FROM games WHERE SteamAppID=?').get(f.appid)?.Game || f.name || `Steam game ${f.appid}`; }
+        catch { return f.name || `Steam game ${f.appid}`; }
+    });
+    console.log(`[steam-d3d] Direct3D could not start for: ${names.join(', ')}`);
+    const chip = gpu.level === 'none' ? 'This computer has no graphics chip with Vulkan support'
+        : `This computer's graphics chip offers Vulkan ${gpu.version}`;
+    broadcast('game-launch-failed', {
+        title: names.length > 2 ? `${names[0]} and ${names.length - 1} more` : names.join(' and '),
+        code: 'NO_VULKAN',
+        steamAppIds: found.map(f => f.appid),
+        message: `${names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : 'This game'} could not start Direct3D, so ${names.length > 1 ? 'they close' : 'it closes'} after the splash screen. ` +
+                 `${chip}, and Proton's Direct3D layers need 1.3. Switching to OpenGL usually gets ${names.length > 1 ? 'them' : 'it'} running, more slowly.`,
+        log: found.map(f => `${f.log}\n  ${f.line}`).join('\n'),
+    });
+}
+
+// The first look waits for the window, and only reports failures since the last look.
+ipcMain.once('renderer-ready', () => setTimeout(() => {
+    let since = 0;
+    try { since = Number(db.prepare("SELECT value FROM settings WHERE key='steam_d3d_scan_at'").get()?.value || 0); } catch {}
+    try { db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('steam_d3d_scan_at', ?)").run(String(Date.now())); } catch {}
+    checkSteamD3d({ since }).catch(() => {});
+}, 8000));
+
+// A Steam game Clarity just asked Steam to start: look at its log once it has had time to fail.
+function watchSteamLaunch(cmd) {
+    const id = String(cmd || '').match(/steam:\/\/rungameid\/(\d+)/i)?.[1];
+    if (!id) return;
+    const since = Date.now();
+    for (const ms of [40000, 90000]) {
+        setTimeout(() => checkSteamD3d({ appids: new Set([id]), since }).catch(() => {}), ms);
+    }
+}
+
+ipcMain.handle('steam-use-opengl', (_, appids) => {
+    const set = _steamOpenGLWanted();
+    for (const a of Array.isArray(appids) ? appids : []) if (/^\d+$/.test(String(a))) set.add(String(a));
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('steam_opengl', ?)").run(JSON.stringify([...set]));
+    const r = syncSteamOverlay();
+    return { ok: !r.openglError, pending: !!r.openglPending, error: r.openglError || '' };
 });
 
 // ── PICO-8 ────────────────────────────────────────────────────────────────

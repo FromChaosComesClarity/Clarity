@@ -1212,6 +1212,16 @@ async function launchGame(gameId, opts = {}) {
         } catch { return ''; }
     })();
 
+    // Anything this launch had to do without. Written at the top of the launch log, and the
+    // tool is handed back to the caller so the face can offer to install it.
+    const launchNotes = [];
+    const noteMissing = (tool) => {
+        if (!tool) return;
+        const line = `${tool} is not installed, and this game's recipe needs it. Starting without it: the picture may be small, windowed or black.`;
+        launchNotes.push(line);
+        console.log(`[launch] ${line}`);
+    };
+
     const spawnGame = (cmd, args, o) => {
         // The performance overlay, when the caller asked for it (opts.mangohud). Applied here
         // because every branch below ends in this one spawn: Proton, gamescope, a native
@@ -1230,7 +1240,7 @@ async function launchGame(gameId, opts = {}) {
         if (!onOutput && launchLogPath) {
             try {
                 logFd = fs.openSync(launchLogPath, 'w');
-                fs.writeSync(logFd, `$ ${commandLine(cmd, args)}\n\n`);
+                fs.writeSync(logFd, launchNotes.map(n => `[clarity] ${n}\n`).join('') + `$ ${commandLine(cmd, args)}\n\n`);
             } catch { logFd = null; }
         }
         const spawnOpts = onOutput
@@ -1360,9 +1370,10 @@ async function launchGame(gameId, opts = {}) {
             if (relay.ok) native = padrelay.wrap(native, relay.helper);
             else console.log(`[launch] The Way: controllers not relayed (${(relay.reasons || []).join(', ')})`);
             if (host.runtime.wrapScaled) native = host.runtime.wrapScaled(native, theWayScale());
+            noteMissing(native.missingTool);
         }
         spawnGame(native.cmd, native.args, { cwd: launchCwd, env: baseEnv(native.env), detached: true, stdio: 'ignore' });
-        return { ok: true, method: native.method };
+        return { ok: true, method: native.method, missingTool: native.missingTool };
     }
 
     // Everything below runs a Windows build. A runtime that would fail invisibly is refused
@@ -1411,9 +1422,10 @@ async function launchGame(gameId, opts = {}) {
     const scaled = host.runtime.wrapScaled
         ? host.runtime.wrapScaled(spec, gameFixes.scaleFor(launchExe))
         : spec;
+    noteMissing(scaled.missingTool);
 
     spawnGame(scaled.cmd, scaled.args, { cwd: launchCwd, env: baseEnv(scaled.env), detached: true, stdio: 'ignore' });
-    return { ok: true, method: scaled.method };
+    return { ok: true, method: scaled.method, missingTool: scaled.missingTool };
 }
 
 function runLegendary(args) {

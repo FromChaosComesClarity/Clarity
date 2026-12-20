@@ -253,6 +253,34 @@ command that writes a `sysctl.d` drop-in so the change survives a reboot.
 
 ---
 
+## On every Linux desktop
+
+Built on Nobara (KDE, Intel HD 4600) in December 2026. Parts of the list above turned out not to
+be Omarchy's at all, and now answer everywhere. The code is `packages/core/gaming-stack.js`, with
+`omarchy.js` as the layer on top, and `packages/core/kde-theme.js`.
+
+- **Gaming Setup card.** The tools of §3, on any Linux host. Install buttons appear where the
+  package manager is known (dnf, pacman), through a terminal as in §4. Entries that could do
+  nothing on the host are left out: wmctrl on Wayland, pipx when umu-launcher is present.
+- **A missing gamescope is said out loud.** The launch log records it, the Manager shows it once
+  per game per session with an install button, and the recipe carries a note. Couch only logs it.
+- **What the GPU can do.** DXVK 2 needs Vulkan 1.3. A card below that is reported, and a game that
+  dies on it is now offered OpenGL; before, a registered driver of any version counted as Vulkan.
+- **Steam games on such a GPU.** A Unity game built for Direct3D 11/12 shows its splash and quits
+  (`d3d11: failed to create factory` in its Player.log). Clarity reads those logs at startup and
+  after launching a Steam game (`steam-d3d.js`), and offers to put `PROTON_USE_WINED3D=1` into the
+  game's Steam launch options, written only while Steam is closed. MangoHud and OpenGL share the
+  line as `PROTON_USE_WINED3D=1 mangohud %command%`, whichever was added first. Verified on Star
+  Racer (Unity 6): runs, with the overlay, at its own 640x360. Four more games in the same library
+  had the same crash: SIGNALIS, Wizordum, New Star GP, Old School Rally.
+- **The tuning report (§8)** and **the performance power profile while playing (§9)**, the latter
+  wherever `powerprofilesctl` answers.
+- **Clarity wears the Plasma colour scheme**, accent included, live, in the Manager and Couch. Same
+  rules as §2: the default on a fresh install, one button for everyone else. The accent and the dim
+  text are darkened or lightened only as far as legibility needs. The CRT face keeps its own look.
+
+---
+
 ## Known limits on older hardware
 
 Omarchy runs happily on old machines, and that is part of its appeal, but **Windows games have a
@@ -301,6 +329,6 @@ naming a variable and leaving you to find the right box.
 Everything above was built and verified on a real Omarchy 4.0.0 laptop (Hyprland 0.56.2), not
 simulated. The theme mapping was validated against all 46 installed themes at once.
 
-⚠️ **Releases are never cut from an Omarchy machine**, the AppImage links against the build host's
-glibc, and building on rolling Arch silently raises the floor for everyone who downloads it. See
-`docs/omarchy-handoff.md`.
+Releases may be built here. An Omarchy-built AppImage was measured to demand at most `GLIBC_2.34`,
+because nothing in it is compiled against the build host's glibc; what is required instead is
+checking the artifact, every release, as `docs/omarchy-handoff.md` rule 1 says.

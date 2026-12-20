@@ -33,6 +33,7 @@ const BUILT = path.resolve('dist', FILE);
 
 const CANDIDATES = [
     process.env.CLARITY_DEPLOY_DIR,
+    path.join(HOME, 'Apps', 'Clarity'),    // the Nobara machine, library included
     path.join(HOME, 'Applications'),       // where the whole suite lives now, library included
     path.join(HOME, 'Clarity'),            // the previous home, often still present but empty
     path.join(HOME, 'Games', 'Clarity'),   // where the suite is installed on the Omarchy/CRT machine

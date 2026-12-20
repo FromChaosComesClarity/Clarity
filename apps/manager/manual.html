@@ -155,6 +155,7 @@
             <button class="manual-nav-btn" data-target="man-19b">19b. Fan Games &amp; Ports</button>
             <button class="manual-nav-btn" data-target="man-20">20. Save Games</button>
             <button class="manual-nav-btn" data-target="man-21">21. Your Data &amp; Backups</button>
+            <button class="manual-nav-btn" data-target="man-gaming-setup">21a. Gaming Setup</button>
             <button class="manual-nav-btn" data-target="man-omarchy">21b. On Omarchy</button>
             <button class="manual-nav-btn" data-target="man-22">22. Tips &amp; Troubleshooting</button>
         </div>
@@ -600,8 +601,14 @@
             </table>
             <p><strong>Backup ZIP</strong> (Control Panel &rarr; System) packs the whole <code>GameManagerConfig</code> &mdash; and your <strong>RetroArch save states</strong> &mdash; into one dated archive. Restore by unpacking next to the AppImage on any machine.</p>
 
-            <!-- ====== SECTION 22 ====== -->
             <!-- ====== SECTION 21b ====== -->
+            <h2 id="man-gaming-setup">21a. Gaming Setup on Linux</h2>
+            <p>Control Panel &rarr; Desktop &rarr; <strong>Gaming Setup</strong> lists the tools Clarity uses to run games and says which of them this system has. Anything missing has an <strong>Install</strong> button, which opens a terminal with the command in it: you read it, you type your own password, and you press <strong>Re-check</strong> when it finishes. The button appears where Clarity knows the package manager (dnf and pacman).</p>
+            <p>Some recipes need <strong>gamescope</strong>. If it is missing, the game still starts, and Clarity tells you what it had to do without and offers to install it.</p>
+            <p>If the graphics hardware is too old for Proton&rsquo;s Direct3D layer, which needs Vulkan 1.3, the card says that too. When a Windows game closes as soon as it starts for that reason, Clarity offers to switch that game to OpenGL.</p>
+            <p>For Steam games Clarity reads the log a Unity game leaves behind, so it notices this even when the game was started from Steam. It offers to add <code>PROTON_USE_WINED3D=1</code> to the game&rsquo;s launch options in Steam. Steam rewrites those when it closes, so Clarity writes the change only while Steam is closed, or restarts Steam for you if you ask.</p>
+            <p>On KDE Plasma the theme picker also has a <strong>Your Desktop</strong> entry: your colour scheme, accent included. It follows along when you change it in System Settings.</p>
+
             <h2 id="man-omarchy">21b. On Omarchy</h2>
             <p>Clarity runs on any Linux desktop. It is <strong>built and tested on Omarchy</strong>, and there it does a handful of things it cannot do anywhere else.</p>
 

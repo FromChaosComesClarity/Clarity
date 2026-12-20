@@ -27,6 +27,8 @@ const $prose = document.getElementById('prose');
 // face while it is open rather than at next launch.
 
 function applyTheme(description) {
+    // A television wants this face's own dark look, not a light desktop's window colours.
+    if (description && description.desktop === 'kde') return;
     const t = description && description.available && description.theme;
     if (!t) return;
     const root = document.documentElement.style;

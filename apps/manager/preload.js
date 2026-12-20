@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('api', {
                                 setMangohudMode: (m) => ipcRenderer.invoke('set-mangohud-mode', m),
                                 setGameMangohud: (id, on) => ipcRenderer.invoke('set-game-mangohud', id, on),
                                 mangohudSteamApplyNow: () => ipcRenderer.invoke('mangohud-steam-apply-now'),
+                                steamUseOpenGL: (appids) => ipcRenderer.invoke('steam-use-opengl', appids),
                                 onMangohudStatus: (cb) => ipcRenderer.on('mangohud-status', (_e, d) => cb(d)),
                                 manualList: (id) => ipcRenderer.invoke('manual-list', id),
                                 attachManual: (id, p, label, src) => ipcRenderer.invoke('attach-manual', id, p, label, src),
@@ -231,6 +232,9 @@ contextBridge.exposeInMainWorld('api', {
                                 omarchyInstallTools: (keys) => ipcRenderer.invoke('omarchy-install-tools', keys),
                                 omarchyRunInstaller: (key) => ipcRenderer.invoke('omarchy-run-installer', key),
                                 omarchyApplyTuning: () => ipcRenderer.invoke('omarchy-apply-tuning'),
+                                gamingStackStatus:  () => ipcRenderer.invoke('gaming-stack-status'),
+                                gamingStackInstall: (keys) => ipcRenderer.invoke('gaming-stack-install', keys),
+                                onGameLaunchDegraded: (cb) => ipcRenderer.on('game-launch-degraded', (_e, d) => cb(d)),
                                 omarchyTheme:    () => ipcRenderer.invoke('omarchy-theme'),
                                 // Fires when the user runs `omarchy theme set`, so the app can follow.
                                 onOmarchyThemeChanged: (cb) => ipcRenderer.on('omarchy-theme-changed', (_e, d) => cb(d)),

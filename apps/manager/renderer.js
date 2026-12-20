@@ -1677,7 +1677,8 @@ async function showLaunchFailure(info) {
     if (!modal || _protonBusy) return;
     const isProtonIssue = info.code === 'NO_PROTON';
 
-    $('pr-heading').textContent = isProtonIssue ? 'Proton Required' : "Can't Start Game";
+    $('pr-heading').textContent = isProtonIssue ? 'Proton Required'
+        : info.code === 'MISSING_TOOL' ? `Running Without ${info.tool}` : "Can't Start Game";
     $('pr-title').textContent   = info.title || '';
     $('pr-message').textContent = info.message || 'The game could not be started.';
     $('pr-explain').style.display = isProtonIssue ? '' : 'none';
@@ -1706,11 +1707,45 @@ async function showLaunchFailure(info) {
     // the one thing worth trying, and its message says so. Naming the variable while making the
     // user go and find the box would be exactly the worse answer described above.
     const fixBtn = $('pr-fix');
-    const canFixVulkan = (info.code === 'NO_VULKAN' || info.code === 'D3D_CRASH') && info.installerGameId != null;
+    const steamIds = Array.isArray(info.steamAppIds) ? info.steamAppIds : [];
+    const canFixVulkan = (info.code === 'NO_VULKAN' || info.code === 'D3D_CRASH') && (info.installerGameId != null || steamIds.length > 0);
     fixBtn.style.display = canFixVulkan ? '' : 'none';
     fixBtn.disabled = false;
-    fixBtn.textContent = 'Use OpenGL for this game';
-    if (canFixVulkan) {
+    fixBtn.textContent = steamIds.length > 1 ? 'Use OpenGL for these games' : 'Use OpenGL for this game';
+    if (canFixVulkan && steamIds.length) {
+        // A Steam game: the change goes into Steam's launch options, which Steam rewrites
+        // from memory when it closes. So it is written now if Steam is closed, and otherwise
+        // the moment it closes, or straight away if the player lets Clarity restart Steam.
+        fixBtn.onclick = async () => {
+            fixBtn.disabled = true;
+            fixBtn.textContent = 'Applying…';
+            const r = await window.api.steamUseOpenGL(steamIds);
+            if (r?.error) {
+                fixBtn.disabled = false;
+                fixBtn.textContent = 'Use OpenGL';
+                $('pr-message').textContent = r.error;
+                return;
+            }
+            fixBtn.textContent = '✓ Applied';
+            if (!r?.pending) {
+                $('pr-message').textContent = 'Done. Start it again, from Steam or from here. To undo it, remove PROTON_USE_WINED3D=1 from the game\'s launch options in Steam.';
+                return;
+            }
+            fixBtn.textContent = '✓ Saved';
+            $('pr-message').textContent = 'Steam is open, and it rewrites its settings when it closes, so this is applied the moment Steam closes. Or let Clarity restart Steam now.';
+            const restart = $('pr-install');
+            restart.style.display = '';
+            restart.disabled = false;
+            restart.textContent = 'Restart Steam Now';
+            restart.onclick = async () => {
+                restart.disabled = true;
+                restart.textContent = 'Restarting Steam…';
+                const s = await window.api.mangohudSteamApplyNow();
+                restart.style.display = 'none';
+                $('pr-message').textContent = s?.error || 'Done. Steam is starting again; launch the game once it is up.';
+            };
+        };
+    } else if (canFixVulkan) {
         fixBtn.onclick = async () => {
             fixBtn.disabled = true;
             fixBtn.textContent = 'Applying…';
@@ -1728,6 +1763,18 @@ async function showLaunchFailure(info) {
                 fixBtn.textContent = 'Use OpenGL for this game';
                 $('pr-message').textContent = (r && r.error) || 'Could not apply it.';
             }
+        };
+    }
+
+    if (info.code === 'MISSING_TOOL') {
+        fixBtn.style.display = '';
+        fixBtn.textContent = `Install ${info.tool}`;
+        fixBtn.onclick = async () => {
+            const r = await window.api.gamingStackInstall([info.tool]);
+            $('pr-message').textContent = r?.ok
+                ? 'The install is running in a terminal. Finish it there, then start the game again.'
+                : (r?.error || 'Could not open a terminal.');
+            if (r?.ok) fixBtn.style.display = 'none';
         };
     }
 
@@ -1799,6 +1846,19 @@ window.api.onProtonInstallProgress(d => {
     msg.textContent = d.message || '';
 });
 window.api.onGameLaunchFailed(info => showLaunchFailure(info || {}));
+
+// The game is running, but without a tool its recipe depends on. Said once per game per session:
+// someone who has decided to play it that way does not need telling on every launch.
+const _degradedSeen = new Set();
+window.api.onGameLaunchDegraded?.(({ title, tool } = {}) => {
+    const key = `${title}|${tool}`;
+    if (!tool || _degradedSeen.has(key)) return;
+    _degradedSeen.add(key);
+    showLaunchFailure({
+        title, code: 'MISSING_TOOL', tool,
+        message: `This game's recipe needs ${tool}, which is not installed. The game has been started without it, so the picture may be small, windowed or black.`,
+    });
+});
 
 // In-process GOG/Epic uninstall (reuses the install modal in progress-only mode).
 /*
@@ -4492,11 +4552,11 @@ async function renderWelcomeDetection() {
     const lines = [];
     let missingKeys = [];
 
-    // The gaming stack, but only where we can act on it. On a non-Omarchy host the
-    // installer commands do not exist, so reporting a gap we cannot close is noise.
+    // The gaming stack, but only where we can act on it. Where the package manager is not one
+    // we know, reporting a gap we cannot close is noise.
     try {
-        const om = await window.api.omarchyStatus();
-        if (om?.detected && om.gap) {
+        const om = await window.api.gamingStackStatus();
+        if (om?.canInstall && om.gap) {
             const g = om.gap;
             const missing = [...(g.missingRequired || []), ...(g.missingOptional || [])];
             missingKeys = missing.map(m => m.key || m).filter(Boolean);
@@ -4546,7 +4606,7 @@ async function renderWelcomeDetection() {
         btn.textContent = `Install the missing tools (${missingKeys.length})`;
         btn.onclick = async () => {
             btn.disabled = true;
-            try { await window.api.omarchyInstallTools(missingKeys); } finally { btn.disabled = false; }
+            try { await window.api.gamingStackInstall(missingKeys); } finally { btn.disabled = false; }
         };
     } else {
         btn.style.display = 'none'; note.style.display = 'none';
@@ -5092,7 +5152,8 @@ async function _loadRecipes() {
     try { list = await window.api.listRecipes() || []; } catch { return; }
 
     window._recipeTitles = {};
-    for (const r of list) window._recipeTitles[r.id] = r.title;
+    for (const r of list) window._recipeTitles[r.id] = r.title
+        + (r.missing?.length ? `. Needs ${r.missing.join(', ')}, which is not installed` : '');
 
     // The grid has already painted by now, so any pot on a cover is carrying the generic
     // tooltip. Repaint once, and only if there is actually a pot out there to relabel.
@@ -5117,7 +5178,18 @@ async function _loadRecipes() {
           <div class="rcp-sym">${esc(r.symptom)}</div>
           <div class="rcp-why">${esc(r.why)}</div>
           <div class="rcp-handled">Handled: ${esc(r.handledBy)}</div>
+          ${r.missing?.length ? `<div class="rcp-missing" style="display:flex; align-items:center; gap:8px; margin-top:6px; font-size:11px; color:#e0a030;">
+            <span style="flex:1;">Needs ${esc(r.missing.join(', '))}, which is not installed. The game starts without it, but the fix does not apply.</span>
+            <button data-install="${esc(r.missing.join(','))}" style="font-size:10px; padding:3px 9px;">Install</button></div>` : ''}
         </div>`).join('');
+    host.querySelectorAll('[data-install]').forEach(b => {
+        b.onclick = async () => {
+            const r = await window.api.gamingStackInstall(b.dataset.install.split(','));
+            b.parentElement.firstElementChild.textContent = r?.ok
+                ? 'Installing in a terminal. Finish it there, then start the game again.'
+                : (r?.error || 'Could not open a terminal.');
+        };
+    });
 }
 
 /*
@@ -9257,11 +9329,42 @@ async function initOmarchyCard() {
     if (!card) return;
 
     let s = null;
-    try { s = await window.api.omarchyStatus(); } catch {}
-    if (!s || !s.detected) { card.remove(); return; }
+    try { s = await window.api.gamingStackStatus(); } catch {}
+    if (!s || !s.supported) { card.remove(); return; }
 
+    if (!s.omarchy) adaptGamingCard(s);
     card.style.display = '';
     await renderOmarchyCard(s);
+}
+
+// The same card on a host that is not Omarchy: its own words, and without the blocks that mean
+// nothing there. Removed rather than hidden, for the reason given above.
+function adaptGamingCard(s) {
+    const $ = id => document.getElementById(id);
+    $('omarchy-card-title').textContent = 'Gaming Setup';
+    $('omarchy-intro').textContent = 'The tools Clarity uses to run games, and which of them this system has.';
+    $('omarchy-steam-block').remove();          // Steam is an ordinary row here
+    if (!s.hyprland) $('omarchy-game-window-block').remove();
+    $('omarchy-compact-text').textContent = 'Hides the title bar and moves its buttons into the side rail, which leaves room for more covers on a small screen.';
+    if (THEMES[OMARCHY_THEME_KEY]) {
+        $('omarchy-theme-text').innerHTML = 'Clarity can wear your Plasma colour scheme, accent included, and follow it when you change it in System Settings. It is in the theme picker under <b>Your Desktop</b> too.';
+        $('omarchy-theme-label').textContent = 'Your colour scheme';
+    } else {
+        $('omarchy-theme-block').remove();
+    }
+}
+
+// What the GPU means for Windows games, said only when there is something to say.
+function renderVulkanNote(v) {
+    const el = document.getElementById('gaming-vulkan-note');
+    if (!el) return;
+    const limited = v && (v.level === 'old' || v.level === 'none');
+    el.style.display = limited ? '' : 'none';
+    if (!limited) return;
+    const what = v.level === 'none'
+        ? 'No graphics card here offers Vulkan'
+        : `${escHtml(v.name)} offers Vulkan ${escHtml(v.version)}`;
+    el.innerHTML = `<b>Many Windows games will need OpenGL on this computer.</b> ${what}, and Proton's Direct3D layer needs 1.3. If a game closes as soon as it starts, Clarity offers to switch that game to OpenGL.`;
 }
 
 // Split out from init so the Re-check button can redraw from fresh data. Re-reading is the
@@ -9275,6 +9378,7 @@ async function renderOmarchyCard(s) {
     const steamBlk = document.getElementById('omarchy-steam-block');
     const recheck  = document.getElementById('btn-omarchy-recheck');
     if (!listEl) return;
+    renderVulkanNote(s.vulkan);
 
     const runAndPrompt = async (fn, label) => {
         const r = await fn();
@@ -9288,7 +9392,7 @@ async function renderOmarchyCard(s) {
     // Steam gets its own block: the library is built from it, and Omarchy's installer brings
     // the right graphics drivers with it, which ours would not.
     const steam = (s.installers || []).find(i => i.key === 'steam');
-    if (steam && !steam.present) {
+    if (s.omarchy && steam && !steam.present) {
         steamBlk.style.display = '';
         document.getElementById('btn-omarchy-steam').onclick = () =>
             runAndPrompt(() => window.api.omarchyRunInstaller('steam'), 'Omarchy\'s Steam installer');
@@ -9300,7 +9404,7 @@ async function renderOmarchyCard(s) {
     const rank = { true: 0, false: 1 };
     const rows = [
         ...(s.tools || []).map(t => ({ ...t, kind: 'tool' })),
-        ...(s.installers || []).filter(i => i.key !== 'steam').map(i => ({ ...i, kind: 'installer', required: false })),
+        ...(s.installers || []).filter(i => !s.omarchy || i.key !== 'steam').map(i => ({ ...i, kind: 'installer', required: false })),
     ].sort((a, b) => (rank[!!a.required] - rank[!!b.required]) || (a.present - b.present));
 
     listEl.innerHTML = '';
@@ -9324,13 +9428,13 @@ async function renderOmarchyCard(s) {
 
         // One button per missing item, so the optionals and extras are installable
         // individually rather than only as part of "everything the app needs".
-        if (!r.present) {
+        if (!r.present && s.canInstall) {
             const b = document.createElement('button');
             b.textContent = 'Install';
             b.style.cssText = 'flex-shrink:0; font-size:10px; padding:3px 9px; letter-spacing:.5px;';
             b.onclick = () => runAndPrompt(
-                () => r.kind === 'installer' ? window.api.omarchyRunInstaller(r.key)
-                                             : window.api.omarchyInstallTools([r.key]),
+                () => s.omarchy && r.kind === 'installer' ? window.api.omarchyRunInstaller(r.key)
+                                                          : window.api.gamingStackInstall([r.key]),
                 r.label);
             row.appendChild(b);
         }
@@ -9342,9 +9446,9 @@ async function renderOmarchyCard(s) {
     // asked is not ours to decide.
     const wanted = (s.tools || []).filter(t => !t.present && !t.extra).map(t => t.key);
     if (wanted.length) {
-        btnAll.style.display = '';
+        btnAll.style.display = s.canInstall ? '' : 'none';
         btnAll.textContent = `Install What's Missing (${wanted.length})`;
-        btnAll.onclick = () => runAndPrompt(() => window.api.omarchyInstallTools(wanted), 'The install');
+        btnAll.onclick = () => runAndPrompt(() => window.api.gamingStackInstall(wanted), 'The install');
     } else {
         btnAll.style.display = 'none';
         if (!steam || steam.present) {
@@ -9393,19 +9497,20 @@ async function renderOmarchyCard(s) {
             recheck.textContent = 'Checking…';
             statusEl.textContent = '';
             let fresh = null;
-            try { fresh = await window.api.omarchyStatus(); } catch {}
+            try { fresh = await window.api.gamingStackStatus(); } catch {}
+            _recipesLoaded = false;              // its notes about missing tools are stale now too
             recheck.disabled = false;
             recheck.textContent = prev;
-            if (fresh?.detected) await renderOmarchyCard(fresh);
+            if (fresh?.supported) await renderOmarchyCard(fresh);
         };
     }
 
-    // Compact chrome. Default ON when Omarchy is detected. It is the right default for a
-    // tiling desktop, but stored the moment it is toggled, so a deliberate choice sticks.
+    // Compact chrome. Default ON when Omarchy is detected and off anywhere else. It is the right
+    // default for a tiling desktop, but stored the moment it is toggled, so a deliberate choice sticks.
     const chromeBox = document.getElementById('omarchy-compact-chrome');
     if (chromeBox) {
         const saved = await window.api.getSetting('omarchy_compact_chrome').catch(() => null);
-        const on = saved === null || saved === undefined ? true : saved === '1';
+        const on = saved === null || saved === undefined ? !!s.omarchy : saved === '1';
         chromeBox.checked = on;
         applyCompactChrome(on);
         chromeBox.onchange = () => {
@@ -9524,8 +9629,8 @@ function themeLabel(key) {
 function omarchyButtonLabel(themeAvailable, wearing) {
     const n = _omarchyThemeName;
     if (!themeAvailable) return 'No palette to read from this theme';
-    if (wearing) return n ? `✓ Wearing ${n}` : '✓ Matching your Omarchy theme';
-    return n ? `Wear ${n}` : 'Match My Omarchy Theme';
+    if (wearing) return n ? `✓ Wearing ${n}` : '✓ Matching your desktop';
+    return n ? `Wear ${n}` : 'Match My Desktop';
 }
 
 // Keep a swatch already on screen in step with `omarchy theme set`, without rebuilding the
