@@ -266,6 +266,13 @@ be Omarchy's at all, and now answer everywhere. The code is `packages/core/gamin
   per game per session with an install button, and the recipe carries a note. Couch only logs it.
 - **What the GPU can do.** DXVK 2 needs Vulkan 1.3. A card below that is reported, and a game that
   dies on it is now offered OpenGL; before, a registered driver of any version counted as Vulkan.
+- **Steam games on such a GPU.** A Unity game built for Direct3D 11/12 shows its splash and quits
+  (`d3d11: failed to create factory` in its Player.log). Clarity reads those logs at startup and
+  after launching a Steam game (`steam-d3d.js`), and offers to put `PROTON_USE_WINED3D=1` into the
+  game's Steam launch options, written only while Steam is closed. MangoHud and OpenGL share the
+  line as `PROTON_USE_WINED3D=1 mangohud %command%`, whichever was added first. Verified on Star
+  Racer (Unity 6): runs, with the overlay, at its own 640x360. Four more games in the same library
+  had the same crash: SIGNALIS, Wizordum, New Star GP, Old School Rally.
 - **The tuning report (§8)** and **the performance power profile while playing (§9)**, the latter
   wherever `powerprofilesctl` answers.
 - **Clarity wears the Plasma colour scheme**, accent included, live, in the Manager and Couch. Same

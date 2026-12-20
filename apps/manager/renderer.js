@@ -1707,11 +1707,45 @@ async function showLaunchFailure(info) {
     // the one thing worth trying, and its message says so. Naming the variable while making the
     // user go and find the box would be exactly the worse answer described above.
     const fixBtn = $('pr-fix');
-    const canFixVulkan = (info.code === 'NO_VULKAN' || info.code === 'D3D_CRASH') && info.installerGameId != null;
+    const steamIds = Array.isArray(info.steamAppIds) ? info.steamAppIds : [];
+    const canFixVulkan = (info.code === 'NO_VULKAN' || info.code === 'D3D_CRASH') && (info.installerGameId != null || steamIds.length > 0);
     fixBtn.style.display = canFixVulkan ? '' : 'none';
     fixBtn.disabled = false;
-    fixBtn.textContent = 'Use OpenGL for this game';
-    if (canFixVulkan) {
+    fixBtn.textContent = steamIds.length > 1 ? 'Use OpenGL for these games' : 'Use OpenGL for this game';
+    if (canFixVulkan && steamIds.length) {
+        // A Steam game: the change goes into Steam's launch options, which Steam rewrites
+        // from memory when it closes. So it is written now if Steam is closed, and otherwise
+        // the moment it closes, or straight away if the player lets Clarity restart Steam.
+        fixBtn.onclick = async () => {
+            fixBtn.disabled = true;
+            fixBtn.textContent = 'Applying…';
+            const r = await window.api.steamUseOpenGL(steamIds);
+            if (r?.error) {
+                fixBtn.disabled = false;
+                fixBtn.textContent = 'Use OpenGL';
+                $('pr-message').textContent = r.error;
+                return;
+            }
+            fixBtn.textContent = '✓ Applied';
+            if (!r?.pending) {
+                $('pr-message').textContent = 'Done. Start it again, from Steam or from here. To undo it, remove PROTON_USE_WINED3D=1 from the game\'s launch options in Steam.';
+                return;
+            }
+            fixBtn.textContent = '✓ Saved';
+            $('pr-message').textContent = 'Steam is open, and it rewrites its settings when it closes, so this is applied the moment Steam closes. Or let Clarity restart Steam now.';
+            const restart = $('pr-install');
+            restart.style.display = '';
+            restart.disabled = false;
+            restart.textContent = 'Restart Steam Now';
+            restart.onclick = async () => {
+                restart.disabled = true;
+                restart.textContent = 'Restarting Steam…';
+                const s = await window.api.mangohudSteamApplyNow();
+                restart.style.display = 'none';
+                $('pr-message').textContent = s?.error || 'Done. Steam is starting again; launch the game once it is up.';
+            };
+        };
+    } else if (canFixVulkan) {
         fixBtn.onclick = async () => {
             fixBtn.disabled = true;
             fixBtn.textContent = 'Applying…';

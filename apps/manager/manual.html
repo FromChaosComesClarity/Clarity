@@ -606,6 +606,7 @@
             <p>Control Panel &rarr; Desktop &rarr; <strong>Gaming Setup</strong> lists the tools Clarity uses to run games and says which of them this system has. Anything missing has an <strong>Install</strong> button, which opens a terminal with the command in it: you read it, you type your own password, and you press <strong>Re-check</strong> when it finishes. The button appears where Clarity knows the package manager (dnf and pacman).</p>
             <p>Some recipes need <strong>gamescope</strong>. If it is missing, the game still starts, and Clarity tells you what it had to do without and offers to install it.</p>
             <p>If the graphics hardware is too old for Proton&rsquo;s Direct3D layer, which needs Vulkan 1.3, the card says that too. When a Windows game closes as soon as it starts for that reason, Clarity offers to switch that game to OpenGL.</p>
+            <p>For Steam games Clarity reads the log a Unity game leaves behind, so it notices this even when the game was started from Steam. It offers to add <code>PROTON_USE_WINED3D=1</code> to the game&rsquo;s launch options in Steam. Steam rewrites those when it closes, so Clarity writes the change only while Steam is closed, or restarts Steam for you if you ask.</p>
             <p>On KDE Plasma the theme picker also has a <strong>Your Desktop</strong> entry: your colour scheme, accent included. It follows along when you change it in System Settings.</p>
 
             <h2 id="man-omarchy">21b. On Omarchy</h2>

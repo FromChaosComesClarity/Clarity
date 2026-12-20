@@ -1,7 +1,7 @@
 'use strict';
 /*
- * Steam's per-game launch options, the one place Clarity can turn MangoHud on for a game
- * that Steam starts.
+ * Steam's per-game launch options, the one place Clarity can change how Steam starts a game:
+ * MangoHud, and OpenGL rendering for a GPU too old for Proton's Direct3D layers.
  *
  * A steam:// link is handed to a Steam client that is already running, so nothing in our
  * environment reaches the game. What does reach it is the line Steam keeps for each game
@@ -218,7 +218,11 @@ function removeEmptyAppBlock(text, appid) {
 
 function hasAppBlock(text, appid) { return !!child(appsBlock(parse(text).tree), String(appid)); }
 
-// ── The overlay in a launch-options line ─────────────────────────────────────
+// ── What Clarity can put in a launch-options line ────────────────────────────
+// Each feature adds its own words and can take exactly those words out again, so two of them
+// can share one line. The order matters to the shell: a variable goes first, then wrappers,
+// then %command%, which is why OpenGL is a prefix and the overlay replaces %command%. Either
+// can be added first, and the line still comes out as `PROTON_USE_WINED3D=1 mangohud %command%`.
 
 const OURS = 'mangohud %command%';
 
@@ -235,23 +239,39 @@ function withoutOverlay(line) {
 
 function mentionsMangoHud(line) { return /mangohud/i.test(String(line || '')); }
 
+const OPENGL = 'PROTON_USE_WINED3D=1';
+function withOpenGL(line) {
+    const cur = String(line || '').trim();
+    if (!cur) return `${OPENGL} %command%`;
+    if (cur.includes('%command%')) return `${OPENGL} ${cur}`;
+    return `${OPENGL} %command% ${cur}`;
+}
+function withoutOpenGL(line) { return String(line || '').replace(`${OPENGL} `, ''); }
+
+const FEATURES = {
+    mangohud: { recordKey: RECORD_KEY, token: OURS, add: withOverlay, strip: withoutOverlay, mentions: mentionsMangoHud },
+    opengl: { recordKey: 'opengl_steam', token: `${OPENGL} `, add: withOpenGL, strip: withoutOpenGL,
+              mentions: l => /PROTON_USE_WINED3D/i.test(String(l || '')) },
+};
+
 // ── Bringing the file in line with what the library wants ────────────────────
 
-function readRecord(db) {
-    try { return JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(RECORD_KEY)?.value || '{}') || {}; }
+function readRecord(db, key = RECORD_KEY) {
+    try { return JSON.parse(db.prepare('SELECT value FROM settings WHERE key=?').get(key)?.value || '{}') || {}; }
     catch { return {}; }
 }
-function writeRecord(db, rec) {
-    db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(RECORD_KEY, JSON.stringify(rec));
+function writeRecord(db, rec, key = RECORD_KEY) {
+    db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(rec));
 }
 
 /*
- * wanted: Set of Steam app ids that should have the overlay.
+ * wanted: Set of Steam app ids that should have the feature (default: the overlay).
  * Returns { ok, pending, added, removed, skipped, path, error }. `pending` means there is
  * something to change and Steam is running, so nothing was written.
  */
-function sync(db, wanted, { file = localConfigPath(), running = steamRunning() } = {}) {
-    const rec = readRecord(db);
+function sync(db, wanted, { file = localConfigPath(), running = steamRunning(), feature = 'mangohud' } = {}) {
+    const F = FEATURES[feature];
+    const rec = readRecord(db, F.recordKey);
     const want = new Set([...wanted].map(String));
     const toAdd = [...want].filter(a => !rec[a]);
     const toRemove = Object.keys(rec).filter(a => !want.has(a));
@@ -267,8 +287,8 @@ function sync(db, wanted, { file = localConfigPath(), running = steamRunning() }
 
     for (const appid of toAdd) {
         const cur = getLaunchOptions(text, appid);
-        if (mentionsMangoHud(cur)) { result.skipped.push(appid); continue; }   // the player's own
-        const next = withOverlay(cur);
+        if (F.mentions(cur)) { result.skipped.push(appid); continue; }   // the player's own
+        const next = F.add(cur);
         const createdBlock = !hasAppBlock(text, appid);
         text = setLaunchOptions(text, appid, next);
         rec[appid] = { before: cur === undefined ? null : cur, after: next, ...(createdBlock ? { createdBlock: true } : {}) };
@@ -279,12 +299,26 @@ function sync(db, wanted, { file = localConfigPath(), running = steamRunning() }
         const cur = getLaunchOptions(text, appid);
         if (cur === after) {
             text = setLaunchOptions(text, appid, before === null || before === undefined ? undefined : before);
-        } else if (cur !== undefined && cur.includes(OURS)) {
-            // Edited since, by the player. Take out only the words we put in.
-            const stripped = withoutOverlay(cur);
-            text = setLaunchOptions(text, appid, stripped === '%command%' && !before ? undefined : stripped);
+        } else if (cur !== undefined && cur.includes(F.token)) {
+            // Edited since, by the player or by the other feature. Take out only our words; a
+            // bare %command% is what Steam does with no options at all, so it goes too.
+            const stripped = F.strip(cur);
+            text = setLaunchOptions(text, appid, stripped.trim() === '%command%' ? undefined : stripped);
         }
-        if (createdBlock) text = removeEmptyAppBlock(text, appid);
+        // Whichever feature created the block, it goes once nothing is left in it.
+        const created = createdBlock || Object.values(FEATURES).some(o => o !== F && readRecord(db, o.recordKey)[appid]?.createdBlock);
+        if (created) {
+            text = removeEmptyAppBlock(text, appid);
+            // Still holding the other feature's words: hand the note on, so the block goes
+            // when that one is taken off too.
+            if (hasAppBlock(text, appid)) {
+                for (const o of Object.values(FEATURES)) {
+                    if (o === F) continue;
+                    const other = readRecord(db, o.recordKey);
+                    if (other[appid] && !other[appid].createdBlock) { other[appid].createdBlock = true; writeRecord(db, other, o.recordKey); }
+                }
+            }
+        }
         delete rec[appid];
         result.removed++;
     }
@@ -300,12 +334,12 @@ function sync(db, wanted, { file = localConfigPath(), running = steamRunning() }
         fs.writeFileSync(tmp, text);
         fs.renameSync(tmp, file);
     }
-    writeRecord(db, rec);
+    writeRecord(db, rec, F.recordKey);
     return result;
 }
 
 module.exports = {
-    RECORD_KEY, OURS,
+    RECORD_KEY, OURS, OPENGL, FEATURES,
     localConfigPath, steamRunning, parse, getLaunchOptions, setLaunchOptions,
-    withOverlay, withoutOverlay, mentionsMangoHud, readRecord, sync,
+    withOverlay, withoutOverlay, withOpenGL, withoutOpenGL, mentionsMangoHud, readRecord, sync,
 };
