@@ -255,7 +255,7 @@ command that writes a `sysctl.d` drop-in so the change survives a reboot.
 
 ## On every Linux desktop
 
-Built on Nobara (KDE, Intel HD 4600) in December 2026. Parts of the list above turned out not to
+Built on Nobara (KDE, Intel HD 4600) in December 2026, released in Clarity 1.33.0. Parts of the list above turned out not to
 be Omarchy's at all, and now answer everywhere. The code is `packages/core/gaming-stack.js`, with
 `omarchy.js` as the layer on top, and `packages/core/kde-theme.js`.
 
