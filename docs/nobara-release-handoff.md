@@ -76,9 +76,8 @@ them well".
 
 1. `git fetch`, check out `nobara`, `npm install`, run it, and test the Omarchy surfaces above.
 2. Open the PR `nobara` → `main` and tell Jose. **Jose merges**; never merge or push to main yourself.
-3. Version: Jose said this is a major release. Ask which number (1.33.0, or 2.0.0 to mark the
-   second supported distribution); nothing in it breaks anything, so semver alone says 1.33.0.
-   Bump `package.json`, and add the line to `build/io.github.fromchaoscomesclarity.clarity.metainfo.xml`.
+3. Version: **1.33.0**. Jose decided (2026-12-20) to keep the usual numbering, not 2.0.0, even
+   though the release matters more than most. Bump `package.json`, and add the line to `build/io.github.fromchaoscomesclarity.clarity.metainfo.xml`.
 4. Build from the tag, then the two checks from `docs/omarchy-handoff.md` rule 1: glibc no higher
    than GLIBC_2.34, and the headline in the asar, for example
    `grep -ac gaming-stack-status dist/linux-unpacked/resources/app.asar` and
