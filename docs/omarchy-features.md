@@ -253,6 +253,27 @@ command that writes a `sysctl.d` drop-in so the change survives a reboot.
 
 ---
 
+## On every Linux desktop
+
+Built on Nobara (KDE, Intel HD 4600) in December 2026. Parts of the list above turned out not to
+be Omarchy's at all, and now answer everywhere. The code is `packages/core/gaming-stack.js`, with
+`omarchy.js` as the layer on top, and `packages/core/kde-theme.js`.
+
+- **Gaming Setup card.** The tools of §3, on any Linux host. Install buttons appear where the
+  package manager is known (dnf, pacman), through a terminal as in §4. Entries that could do
+  nothing on the host are left out: wmctrl on Wayland, pipx when umu-launcher is present.
+- **A missing gamescope is said out loud.** The launch log records it, the Manager shows it once
+  per game per session with an install button, and the recipe carries a note. Couch only logs it.
+- **What the GPU can do.** DXVK 2 needs Vulkan 1.3. A card below that is reported, and a game that
+  dies on it is now offered OpenGL; before, a registered driver of any version counted as Vulkan.
+- **The tuning report (§8)** and **the performance power profile while playing (§9)**, the latter
+  wherever `powerprofilesctl` answers.
+- **Clarity wears the Plasma colour scheme**, accent included, live, in the Manager and Couch. Same
+  rules as §2: the default on a fresh install, one button for everyone else. The accent and the dim
+  text are darkened or lightened only as far as legibility needs. The CRT face keeps its own look.
+
+---
+
 ## Known limits on older hardware
 
 Omarchy runs happily on old machines, and that is part of its appeal, but **Windows games have a

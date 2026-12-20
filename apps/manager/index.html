@@ -807,6 +807,9 @@
     .theme-swatch.active { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
 
     .tool-card { background-color: rgba(0,0,0,0.25); border: 1px solid var(--border); border-radius: 8px; padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+    /* A quarter black is a quiet inset on a dark page and a slab of grey on a light one, where it
+       takes the dim text with it. :where() keeps the specificity, so a theme's own rule still wins. */
+    :where(body.theme-light) .tool-card { background-color: rgba(0,0,0,0.04); }
 
     /* ── CONTROL PANEL, full-screen two-pane Tools shell ─────────────────────── */
     #modal-tools .cp-panel { width: min(1100px, 95vw); height: 90vh; max-height: 90vh; background: var(--bg_menu); border-radius: 14px; border: 2px solid var(--border_solid); display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0,0,0,0.8); overflow: hidden; }
@@ -2734,14 +2737,16 @@
           <div id="display-status" style="font-size: 11px; text-align:center; font-weight:bold; min-height: 14px; margin-top:4px;"></div>
         </div>
 
-        <div class="tool-card tools-section" id="omarchy-card" data-search="omarchy arch hyprland gaming tools missing umu launcher steam drivers lib32 vulkan install theme wayland" style="display:none;">
-          <div class="tool-card-title"><svg class="cp-tico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 21h18L12 2z"/><path d="M12 9v6"/><path d="M9.5 15h5"/></svg><span>Omarchy</span></div>
+        <div class="tool-card tools-section" id="omarchy-card" data-search="omarchy arch hyprland kde plasma colour color scheme gaming setup gamescope mangohud dosbox tools missing umu launcher steam drivers lib32 vulkan install theme wayland" style="display:none;">
+          <div class="tool-card-title"><svg class="cp-tico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 3 21h18L12 2z"/><path d="M12 9v6"/><path d="M9.5 15h5"/></svg><span id="omarchy-card-title">Omarchy</span></div>
           <div id="omarchy-intro" style="font-size: 11px; color: var(--text_dim); line-height: 1.5; margin-bottom: 8px;">Omarchy ships as a developer desktop, so a fresh install has almost none of the gaming stack. Here is what is missing, measured against the reference setup this app is developed on.</div>
 
           <div id="omarchy-steam-block" style="display:none; margin-bottom:10px; padding:9px 10px; border:1px solid var(--accent); border-radius:6px; background:var(--bg_panel);">
             <div style="font-size:11px; color:var(--text_main); line-height:1.5; margin-bottom:7px;"><b>Steam is not installed.</b> Most of a library lives there, and Omarchy's own installer also sets up the 32-bit graphics drivers picked for this machine &mdash; which Proton needs.</div>
             <button id="btn-omarchy-steam" class="primary" style="width:100%; font-size:12px; padding:9px; letter-spacing:1px;">Install Steam with Omarchy</button>
           </div>
+
+          <div id="gaming-vulkan-note" style="display:none; margin-bottom:10px; padding:9px 10px; border:1px solid var(--accent); border-radius:6px; background:var(--bg_panel); font-size:11px; color:var(--text_main); line-height:1.5;"></div>
 
           <div id="omarchy-tools-list" style="display:flex; flex-direction:column; gap:5px; margin-bottom:8px;"></div>
 
@@ -2759,13 +2764,14 @@
             <button id="btn-omarchy-tuning" style="width:100%; font-size:12px; padding:9px; letter-spacing:1px; display:none;">Apply Recommended Settings</button>
           </div>
 
-          <div style="margin-top:10px; padding-top:9px; border-top:1px solid var(--border);">
-            <div style="font-size:11px; color:var(--text_dim); line-height:1.5;">Clarity can wear your actual Omarchy palette &mdash; not a lookalike, the same colours your desktop is using. Change it with <code style="color:var(--accent);">omarchy theme set</code> and this follows along. It is in the theme picker under <b>Your Desktop</b> too.</div>
-            <div style="font-size:11px; color:var(--text_sec); margin:6px 0 7px;">Your Omarchy theme: <b id="omarchy-theme-name" style="color:var(--accent);">&mdash;</b></div>
+          <div id="omarchy-theme-block" style="margin-top:10px; padding-top:9px; border-top:1px solid var(--border);">
+            <div id="omarchy-theme-text" style="font-size:11px; color:var(--text_dim); line-height:1.5;">Clarity can wear your actual Omarchy palette &mdash; not a lookalike, the same colours your desktop is using. Change it with <code style="color:var(--accent);">omarchy theme set</code> and this follows along. It is in the theme picker under <b>Your Desktop</b> too.</div>
+            <div style="font-size:11px; color:var(--text_sec); margin:6px 0 7px;"><span id="omarchy-theme-label">Your Omarchy theme</span>: <b id="omarchy-theme-name" style="color:var(--accent);">&mdash;</b></div>
             <button id="btn-omarchy-theme" style="width:100%; font-size:12px; padding:9px; letter-spacing:1px;">Match My Omarchy Theme</button>
           </div>
 
           <div style="margin-top:10px; padding-top:9px; border-top:1px solid var(--border);">
+            <div id="omarchy-game-window-block">
             <div style="font-size:11px; color:var(--text_sec); line-height:1.5; margin-bottom:5px;"><b>How a game's window opens</b></div>
             <div class="segmented-control" id="omarchy-game-window-control" style="margin-bottom:6px;">
               <button class="segmented-btn omarchy-game-window-btn active" data-val="fullscreen">Fullscreen</button>
@@ -2775,11 +2781,12 @@
             <div id="omarchy-game-window-hint" style="font-size:11px; color:var(--text_dim); line-height:1.5; margin-bottom:6px;"></div>
             <button id="btn-omarchy-apply-rules" style="width:100%; font-size:11px; padding:8px; letter-spacing:1px;">Apply To This Session</button>
             <div id="omarchy-apply-rules-status" style="font-size:10px; color:var(--text_dim); text-align:center; line-height:1.45; margin:4px 0 9px;">A Hyprland rule cannot be taken back once set, so a change only shows on the next login &mdash; unless you press this, which has Hyprland re-read your config and then puts Clarity's rules back. Anything else that set a window rule this session loses it.</div>
+            </div>
 
             <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer;">
               <input type="checkbox" id="omarchy-compact-chrome" style="margin-top:2px; flex-shrink:0;">
               <span style="font-size:11px; color:var(--text_sec); line-height:1.5;"><b>Compact window chrome</b><br>
-                <span style="color:var(--text_dim);">Hides the title bar and moves its buttons into the side rail. Under a tiling window manager you cannot drag a window and the compositor owns the close button, so the bar is 35px of nothing &mdash; which is a whole extra row of covers.</span></span>
+                <span id="omarchy-compact-text" style="color:var(--text_dim);">Hides the title bar and moves its buttons into the side rail. Under a tiling window manager you cannot drag a window and the compositor owns the close button, so the bar is 35px of nothing &mdash; which is a whole extra row of covers.</span></span>
             </label>
           </div>
         </div>

@@ -4,6 +4,23 @@
 machine.** Read this first, then `docs/omarchy-features.md`, which is the inventory this work is
 measured against.
 
+## Status, 2026-12-20, from the Nobara machine
+
+Built on this branch: the tools card, the dnf adapter, the missing-gamescope warning, the GPU
+report, the tuning report, the power profile, and a KDE colour bridge (Jose asked for it). See "On
+every Linux desktop" in `omarchy-features.md`.
+
+Corrections to the guesses below: Nobara has no package called `wine`, it ships `winehq-staging`;
+DOSBox is `dosbox-staging`, which also provides `/usr/bin/dosbox`; everything else was right. The
+GPU is Haswell (HD 4600), Vulkan 1.2. This kernel has no `split_lock_mitigate`, so that row reads
+"not readable" rather than green.
+
+Still open: the idle inhibitor has not been watched past the lock timeout on KDE; no game with a
+gamescope recipe has been launched here; and Omarchy has to be tested before merging (the module
+was compared with its previous version and answers the same, but not run there).
+
+---
+
 ## The goal
 
 Jose now also runs Clarity on an older computer with **Intel integrated graphics**, running
@@ -163,8 +180,9 @@ npm install && npm start
 - `npm install` fetches the pinned helper binaries and rebuilds better-sqlite3. Never point the
   binaries pin at an upstream gogdl.
 - **Read the terminal, not the window.** An Electron error dialog keeps the process alive.
-- `npm run dist` builds the AppImage, and `postdist` deploys it to `~/Applications` (falling back
-  to `~/Clarity`, then `~/Games/Clarity`). Every change Jose is meant to test ships as an AppImage
+- `npm run dist` builds the AppImage, and `postdist` deploys it to `~/Apps/Clarity`, where Clarity
+  and its library live on the Nobara machine (other machines fall through to `~/Applications`,
+  `~/Clarity`, then `~/Games/Clarity`). Every change Jose is meant to test ships as an AppImage
   there. Never copy over a running AppImage: remove it first.
 - For dev runs against a real library: snapshot `GameManagerConfig/games.db` into
   `apps/manager/GameManagerConfig`, use your own `--user-data-dir`, and never write to the real
@@ -206,4 +224,4 @@ do not travel either.
    in silence.
 3. The tuning report, power profile and idle inhibitor work on Nobara, verified there.
 4. Omarchy behaviour is unchanged (tested on the Omarchy machine before merge).
-5. An AppImage in `~/Applications` on the Nobara machine that Jose has tried.
+5. An AppImage in `~/Apps/Clarity` on the Nobara machine that Jose has tried.

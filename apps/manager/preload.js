@@ -231,6 +231,9 @@ contextBridge.exposeInMainWorld('api', {
                                 omarchyInstallTools: (keys) => ipcRenderer.invoke('omarchy-install-tools', keys),
                                 omarchyRunInstaller: (key) => ipcRenderer.invoke('omarchy-run-installer', key),
                                 omarchyApplyTuning: () => ipcRenderer.invoke('omarchy-apply-tuning'),
+                                gamingStackStatus:  () => ipcRenderer.invoke('gaming-stack-status'),
+                                gamingStackInstall: (keys) => ipcRenderer.invoke('gaming-stack-install', keys),
+                                onGameLaunchDegraded: (cb) => ipcRenderer.on('game-launch-degraded', (_e, d) => cb(d)),
                                 omarchyTheme:    () => ipcRenderer.invoke('omarchy-theme'),
                                 // Fires when the user runs `omarchy theme set`, so the app can follow.
                                 onOmarchyThemeChanged: (cb) => ipcRenderer.on('omarchy-theme-changed', (_e, d) => cb(d)),

@@ -214,6 +214,7 @@ const FIXES = [
         env: {},
         settings: [],
         handledBy: 'gamescope at the resolution set in the game, and the controller relay',
+        needs: ['gamescope'],
     },
     {
         id: 'openmw',
@@ -275,6 +276,8 @@ function listFixes() {
     return FIXES.map(f => ({
         id: f.id, title: f.title, symptom: f.symptom, why: f.why,
         handledBy: f.handledBy || 'per-game fix',
+        // Tools the fix cannot work without. A pinned size is always gamescope's doing.
+        needs: f.needs || (f.scale ? ['gamescope'] : []),
         wrapperExceptions: f.wrapperExceptions || [],
     }));
 }

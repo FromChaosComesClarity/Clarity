@@ -1170,7 +1170,7 @@ ipcMain.handle('set-game-display', (_, index) => {
 // rather than throwing.
 const omarchy = host.desktop?.omarchy || null;
 
-ipcMain.handle('omarchy-status', () => {
+function omarchyStatus() {
     if (!omarchy?.isOmarchy?.()) return { detected: false, hyprland: !!omarchy?.isHyprland?.() };
     return {
         detected: true,
@@ -1184,7 +1184,33 @@ ipcMain.handle('omarchy-status', () => {
         // Emulation belongs to EmuLatte; this app never offers RetroArch.
         installers: omarchy.installerStatus().filter(i => !i.emulation),
     };
+}
+ipcMain.handle('omarchy-status', omarchyStatus);
+
+// The same report for every other Linux host: the tools, the packages, the tuning, and what the
+// GPU can do. On Omarchy it is omarchy-status's own answer, so there is one place to ask.
+const gamingStack = host.desktop?.gamingStack || null;
+ipcMain.handle('gaming-stack-status', async () => {
+    if (!gamingStack) return { supported: false };
+    if (omarchy?.isOmarchy?.()) return { supported: true, omarchy: true, canInstall: true, ...omarchyStatus() };
+    return { supported: true, omarchy: false, hyprland: !!omarchy?.isHyprland?.(),
+             ...gamingStack.status(), vulkan: await gamingStack.vulkanStatus() };
 });
+
+ipcMain.handle('gaming-stack-install', (_, keys) => {
+    if (!gamingStack) return { ok: false, error: 'Not supported on this system.' };
+    const list = Array.isArray(keys) ? keys.map(String) : [];
+    return omarchy?.isOmarchy?.() ? omarchy.openInstallTerminal(list) : gamingStack.openInstallTerminal(list);
+});
+
+// A game that started without a tool its recipe depends on. Not a failure, so it does not go
+// through reportLaunchFailure, and the renderer says it once per game per session.
+function reportMissingTool(installerGameId, r) {
+    if (!r?.missingTool) return;
+    let title = '';
+    try { title = _installerEngineDb?.prepare('SELECT title FROM games WHERE id=?').get(installerGameId)?.title || ''; } catch {}
+    broadcast('game-launch-degraded', { title, tool: r.missingTool });
+}
 
 // Both of these open a terminal and return immediately, the install itself is the user's,
 // running under their own sudo, and its outcome shows up on the next status read.
@@ -2292,7 +2318,11 @@ ipcMain.handle('list-recipes', () => {
             mine.get(r.RecipeId).push(r.Game);
         }
     } catch {}
-    return gameFixes.listFixes().map(f => ({ ...f, inLibrary: mine.get(f.id) || [] }));
+    const has = host.desktop?.gamingStack?.which;
+    return gameFixes.listFixes().map(f => ({
+        ...f, inLibrary: mine.get(f.id) || [],
+        missing: has ? f.needs.filter(n => !has(n)) : [],
+    }));
 });
 
 ipcMain.handle('scan-cover-marks', (_, opts) => {
@@ -4711,7 +4741,7 @@ ipcMain.on('launch-game', (event, cmd, launchArgs, executable, gameId) => {
         if (ensureInstallerEngine()) {
             _ensureGdxDriveMapping(gid);
             installerEngine.launchGame(gid, { ...(launchArgs !== undefined ? { launchArgs } : {}), ...(executable ? { executable } : {}), mangohud: overlay(gid) })
-                .then(r => console.log('[launch-game] launched via', r?.method))
+                .then(r => { console.log('[launch-game] launched via', r?.method); reportMissingTool(gid, r); })
                 .catch(e => { console.error('[launch-game] installer launch failed:', e.message); reportLaunchThrow(gid, e); });
         } else {
             spawnInstaller(['launch', gid]); // fallback if installer DB not found
@@ -4729,7 +4759,7 @@ ipcMain.on('launch-game', (event, cmd, launchArgs, executable, gameId) => {
             // Launch in-process via the shared engine (no AppImage self-spawn).
             if (ensureInstallerEngine()) {
                 installerEngine.launchGame(gId, { mangohud: overlay(gId) })
-                    .then(r => console.log('[launch-game] launched via', r?.method))
+                    .then(r => { console.log('[launch-game] launched via', r?.method); reportMissingTool(gId, r); })
                     .catch(e => { console.error('[launch-game] installer launch failed:', e.message); reportLaunchThrow(gId, e); });
             } else {
                 spawnInstaller(['launch', gId]); // fallback if installer DB not found

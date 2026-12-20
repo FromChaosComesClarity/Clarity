@@ -110,9 +110,10 @@ function registerSharedHandlers(ctx) {
     // resolves to null there and the couch face silently falls back to its default, so a
     // user matching their desktop on one face would stop matching it on the other.
     //
-    // Self-gating: on a desktop that is not Omarchy this answers "unavailable" and every face
-    // carries on with its own themes.
-    const omarchyTheme = host.desktop?.omarchyTheme || null;
+    // Omarchy's palette on Omarchy, Plasma's colour scheme on KDE. The channel keeps its first
+    // name because the saved theme setting does too. On any other desktop this answers
+    // "unavailable" and every face carries on with its own themes.
+    const omarchyTheme = host.desktop?.desktopTheme?.() || null;
     ipcMain.handle('omarchy-theme', () => omarchyTheme?.describe?.() || { available: false, name: '', theme: null, mode: '' });
 
     if (omarchyTheme?.isSupported?.()) {
