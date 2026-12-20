@@ -63,8 +63,9 @@ SIGNALIS, Wizordum, New Star GP and Old School Rally**, all of which crashed bef
 run after Clarity applied OpenGL. MangoHud showed on top of Star Racer under OpenGL. **Jose also played
 The Way**, the recipe that runs a game inside gamescope, so gamescope works with a real game here.
 
-Not verified yet: the idle inhibitor past the lock
-timeout on KDE; anything on Omarchy. The Omarchy module was compared function by function against
+The screen stayed unlocked through a controller session past the lock timeout on KDE (Jose).
+
+Not verified yet: anything on Omarchy. The Omarchy module was compared function by function against
 its previous version on Nobara (same answers with Omarchy's os-release faked), but never run on
 Omarchy. **Run it there before merging**: the Omarchy card, Match My Omarchy Theme, Install What's
 Missing (`omarchy pkg add`), the tuning block, window rules.

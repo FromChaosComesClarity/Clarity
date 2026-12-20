@@ -17,8 +17,8 @@ DOSBox is `dosbox-staging`, which also provides `/usr/bin/dosbox`; everything el
 GPU is Haswell (HD 4600), Vulkan 1.2. This kernel has no `split_lock_mitigate`, so that row reads
 "not readable" rather than green.
 
-Still open: the idle inhibitor has not been watched past the lock timeout on KDE; no game with a
-gamescope recipe has been launched here; and Omarchy has to be tested before merging (the module
+Verified since: The Way (gamescope) runs, the screen stays unlocked while playing, and five Unity
+games run with OpenGL. Still open: Omarchy has to be tested before merging (the module
 was compared with its previous version and answers the same, but not run there).
 
 ---
