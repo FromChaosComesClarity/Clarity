@@ -264,6 +264,16 @@ function writeRecord(db, rec, key = RECORD_KEY) {
     db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(rec));
 }
 
+// A note about the line that belongs to whoever takes their words off last: passed to the other
+// features still holding this game when one of them leaves.
+function handOn(db, F, appid, note) {
+    for (const o of Object.values(FEATURES)) {
+        if (o === F) continue;
+        const other = readRecord(db, o.recordKey);
+        if (other[appid] && !other[appid][note]) { other[appid][note] = true; writeRecord(db, other, o.recordKey); }
+    }
+}
+
 /*
  * wanted: Set of Steam app ids that should have the feature (default: the overlay).
  * Returns { ok, pending, added, removed, skipped, path, error }. `pending` means there is
@@ -290,34 +300,38 @@ function sync(db, wanted, { file = localConfigPath(), running = steamRunning(), 
         if (F.mentions(cur)) { result.skipped.push(appid); continue; }   // the player's own
         const next = F.add(cur);
         const createdBlock = !hasAppBlock(text, appid);
+        // A line of bare arguments gets a %command% from us, which is ours to take away again.
+        const insertedCommand = !!String(cur || '').trim() && !String(cur).includes('%command%');
         text = setLaunchOptions(text, appid, next);
-        rec[appid] = { before: cur === undefined ? null : cur, after: next, ...(createdBlock ? { createdBlock: true } : {}) };
+        rec[appid] = { before: cur === undefined ? null : cur, after: next,
+                       ...(createdBlock ? { createdBlock: true } : {}),
+                       ...(insertedCommand ? { insertedCommand: true } : {}) };
         result.added++;
     }
     for (const appid of toRemove) {
-        const { before, after, createdBlock } = rec[appid] || {};
+        const { before, after, createdBlock, insertedCommand } = rec[appid] || {};
         const cur = getLaunchOptions(text, appid);
+        const othersHold = Object.values(FEATURES).some(o => o !== F && readRecord(db, o.recordKey)[appid]);
         if (cur === after) {
             text = setLaunchOptions(text, appid, before === null || before === undefined ? undefined : before);
         } else if (cur !== undefined && cur.includes(F.token)) {
             // Edited since, by the player or by the other feature. Take out only our words; a
             // bare %command% is what Steam does with no options at all, so it goes too.
-            const stripped = F.strip(cur);
+            let stripped = F.strip(cur);
+            // The player's line had no %command% (`-novid`) and one of ours put it in. Once no
+            // feature is left it goes, or the line comes back as `%command% -novid`.
+            if (insertedCommand && !othersHold) stripped = stripped.replace(/^\s*%command%\s+/, '');
             text = setLaunchOptions(text, appid, stripped.trim() === '%command%' ? undefined : stripped);
         }
+        // Still sharing the line: the other feature inherits the %command% we put in.
+        if (insertedCommand && othersHold) handOn(db, F, appid, 'insertedCommand');
         // Whichever feature created the block, it goes once nothing is left in it.
         const created = createdBlock || Object.values(FEATURES).some(o => o !== F && readRecord(db, o.recordKey)[appid]?.createdBlock);
         if (created) {
             text = removeEmptyAppBlock(text, appid);
             // Still holding the other feature's words: hand the note on, so the block goes
             // when that one is taken off too.
-            if (hasAppBlock(text, appid)) {
-                for (const o of Object.values(FEATURES)) {
-                    if (o === F) continue;
-                    const other = readRecord(db, o.recordKey);
-                    if (other[appid] && !other[appid].createdBlock) { other[appid].createdBlock = true; writeRecord(db, other, o.recordKey); }
-                }
-            }
+            if (hasAppBlock(text, appid)) handOn(db, F, appid, 'createdBlock');
         }
         delete rec[appid];
         result.removed++;

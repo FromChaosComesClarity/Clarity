@@ -329,6 +329,6 @@ naming a variable and leaving you to find the right box.
 Everything above was built and verified on a real Omarchy 4.0.0 laptop (Hyprland 0.56.2), not
 simulated. The theme mapping was validated against all 46 installed themes at once.
 
-⚠️ **Releases are never cut from an Omarchy machine**, the AppImage links against the build host's
-glibc, and building on rolling Arch silently raises the floor for everyone who downloads it. See
-`docs/omarchy-handoff.md`.
+Releases may be built here. An Omarchy-built AppImage was measured to demand at most `GLIBC_2.34`,
+because nothing in it is compiled against the build host's glibc; what is required instead is
+checking the artifact, every release, as `docs/omarchy-handoff.md` rule 1 says.

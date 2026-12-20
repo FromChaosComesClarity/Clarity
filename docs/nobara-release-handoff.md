@@ -65,10 +65,19 @@ The Way**, the recipe that runs a game inside gamescope, so gamescope works with
 
 The screen stayed unlocked through a controller session past the lock timeout on KDE (Jose).
 
-Not verified yet: anything on Omarchy. The Omarchy module was compared function by function against
-its previous version on Nobara (same answers with Omarchy's os-release faked), but never run on
-Omarchy. **Run it there before merging**: the Omarchy card, Match My Omarchy Theme, Install What's
-Missing (`omarchy pkg add`), the tuning block, window rules.
+Verified on Omarchy on 2026-12-20 (Omarchy 4, Hyprland), on the real machine:
+
+- The old and new `omarchy.js` give identical answers to every question the app asks of them
+  (tools, installers, tuning, terminal, power profile, geometry, describe), and identical
+  `omarchy pkg add ...` commands with gamescope, MangoHud, umu and protontricks hidden from PATH.
+- In a dev run: `gaming-stack-status` returns exactly `omarchy-status`'s answer; the card keeps its
+  Omarchy title, text, Steam installer and tuning block; the theme bridge picks the Omarchy palette
+  (Wearing gojira); compact chrome defaults on; 5/5 window rules applied; the missing-gamescope
+  dialog draws and its button builds the `omarchy pkg add` command.
+- Found and fixed there: with a game that already had Steam launch options of its own (`-novid`),
+  adding OpenGL and MangoHud and taking both off again left `%command% -novid` behind in two of the
+  four orders. The `%command%` one feature inserted is now handed to the other and removed by the
+  last one out. All ten add/remove orders now give back the original file byte for byte.
 
 On Nobara, Star Racer renders at its own 640x360 with bars on a 4:3 monitor; that is the game, not
 Clarity. Games under OpenGL are slower than under Vulkan. Say "older GPUs can run them", not "run
