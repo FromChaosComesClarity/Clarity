@@ -60,9 +60,10 @@ Konsole from inside the AppImage; the Vulkan report (HD 4600 reports 1.2); the p
 switching and restoring; the KDE theme, including a live scheme switch; the missing-gamescope
 dialog; gamescope itself running on this GPU (with a Vulkan test program). **Jose played Star Racer,
 SIGNALIS, Wizordum, New Star GP and Old School Rally**, all of which crashed before and all of which
-run after Clarity applied OpenGL. MangoHud showed on top of Star Racer under OpenGL.
+run after Clarity applied OpenGL. MangoHud showed on top of Star Racer under OpenGL. **Jose also played
+The Way**, the recipe that runs a game inside gamescope, so gamescope works with a real game here.
 
-Not verified yet: a real game with a gamescope recipe on Nobara; the idle inhibitor past the lock
+Not verified yet: the idle inhibitor past the lock
 timeout on KDE; anything on Omarchy. The Omarchy module was compared function by function against
 its previous version on Nobara (same answers with Omarchy's os-release faked), but never run on
 Omarchy. **Run it there before merging**: the Omarchy card, Match My Omarchy Theme, Install What's
