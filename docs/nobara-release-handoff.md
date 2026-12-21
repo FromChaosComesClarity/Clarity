@@ -49,12 +49,7 @@ Facts, not copy. Write the words the way Jose's memory there says.
    the Omarchy theme: the default on a fresh install, a "Wear …" button for everyone else.
 6. **System tuning report and performance power profile while playing** now work outside Omarchy
    (the power profile wherever `powerprofilesctl` answers).
-7. **OpenGL by default on such a GPU.** Windows games Clarity launches use OpenGL automatically
-   there, and the Gaming Setup card can set it for every Windows Steam game in one click. Found
-   with Fallout 1 and 2 (GOG and Steam), whose high-resolution patch uses Direct3D 7/9 and died
-   after the "Play / Setup" launcher. Verified: GOG Fallout keeps running with OpenGL and dies
-   without it.
-8. **Smaller:** KDE's Konsole (and GNOME's terminals) can now run installs; Control Panel cards are
+7. **Smaller:** KDE's Konsole (and GNOME's terminals) can now run installs; Control Panel cards are
    readable on light themes (they were a dark slab before, on every light theme).
 
 ## Verified on Nobara, and what was not
@@ -110,3 +105,18 @@ them well".
   the version number once released.
 - On the Nobara machine, builds deploy to `~/Apps/Clarity` (`scripts/deploy-appimage.mjs`). The
   Omarchy machine's own folders still come later in that list, so nothing changes there.
+
+## After 1.33.0 (for the next release)
+
+Found on Nobara after 1.33.0 shipped, commit 'OpenGL by default for Windows games on a GPU below
+Vulkan 1.3' on `nobara`, not yet in main:
+
+**OpenGL by default on such a GPU.** Windows games Clarity launches use OpenGL automatically
+   there, and the Gaming Setup card can set it for every Windows Steam game in one click. Found
+   with Fallout 1 and 2 (GOG and Steam), whose high-resolution patch uses Direct3D 7/9 and died
+   after the "Play / Setup" launcher. Verified: GOG Fallout keeps running with OpenGL and dies
+   without it.
+
+   It also fixes a bug: `vulkaninfo` failed outright when X refused its connection, so the GPU
+   report said "unknown" and the OpenGL offer and default never fired. It now runs with no
+   display. Suggested as 1.33.1.
