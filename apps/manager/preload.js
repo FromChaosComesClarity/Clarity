@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('api', {
                                 setMangohudMode: (m) => ipcRenderer.invoke('set-mangohud-mode', m),
                                 setGameMangohud: (id, on) => ipcRenderer.invoke('set-game-mangohud', id, on),
                                 mangohudSteamApplyNow: () => ipcRenderer.invoke('mangohud-steam-apply-now'),
-                                steamUseOpenGL: (appids) => ipcRenderer.invoke('steam-use-opengl', appids),
+                                steamUseOpenGL: (appids, fix) => ipcRenderer.invoke('steam-use-opengl', appids, fix),
                                 steamProtonGames: () => ipcRenderer.invoke('steam-proton-games'),
                                 onMangohudStatus: (cb) => ipcRenderer.on('mangohud-status', (_e, d) => cb(d)),
                                 manualList: (id) => ipcRenderer.invoke('manual-list', id),

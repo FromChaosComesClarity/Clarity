@@ -279,6 +279,12 @@ be Omarchy's at all, and now answer everywhere. The code is `packages/core/gamin
   launches get it automatically unless their own variables set it; the Gaming Setup card offers it
   for every Windows Steam game at once, since only Unity games are detected one by one.
   ⚠️ `vulkaninfo` fails outright when X refuses its connection, so it is run with no display.
+- **Native Steam games that cannot open a window** (after 1.33.0). Steam runs native Linux games
+  in "Steam Linux Runtime 1.0", whose old SDL found no matching GLX visual on the Nobara machine
+  (Intel HD 4600, Mesa 26): Forsaken Remastered quit with `Couldn't find matching GLX visual`, and
+  ran with `SDL_VIDEO_X11_FORCE_EGL=1`. The same binary outside the container ran without it. Clarity
+  reads SDL's message from Steam's `logs/console-linux.txt` and offers the variable in the game's
+  launch options, beside MangoHud and OpenGL (all 144 add/remove orders give the file back).
 - **The tuning report (§8)** and **the performance power profile while playing (§9)**, the latter
   wherever `powerprofilesctl` answers.
 - **Clarity wears the Plasma colour scheme**, accent included, live, in the Manager and Couch. Same

@@ -1708,10 +1708,15 @@ async function showLaunchFailure(info) {
     // user go and find the box would be exactly the worse answer described above.
     const fixBtn = $('pr-fix');
     const steamIds = Array.isArray(info.steamAppIds) ? info.steamAppIds : [];
-    const canFixVulkan = (info.code === 'NO_VULKAN' || info.code === 'D3D_CRASH') && (info.installerGameId != null || steamIds.length > 0);
+    const steamFix = info.steamFix === 'egl' ? 'egl' : 'opengl';
+    const fixVar = steamFix === 'egl' ? 'SDL_VIDEO_X11_FORCE_EGL=1' : 'PROTON_USE_WINED3D=1';
+    const fixLabel = steamFix === 'egl' ? (steamIds.length > 1 ? 'Fix the window for these games' : 'Fix the window for this game')
+                                       : (steamIds.length > 1 ? 'Use OpenGL for these games' : 'Use OpenGL for this game');
+    const canFixVulkan = ((info.code === 'NO_VULKAN' || info.code === 'D3D_CRASH') && (info.installerGameId != null || steamIds.length > 0))
+                      || (info.code === 'STEAM_GLX' && steamIds.length > 0);
     fixBtn.style.display = canFixVulkan ? '' : 'none';
     fixBtn.disabled = false;
-    fixBtn.textContent = steamIds.length > 1 ? 'Use OpenGL for these games' : 'Use OpenGL for this game';
+    fixBtn.textContent = fixLabel;
     if (canFixVulkan && steamIds.length) {
         // A Steam game: the change goes into Steam's launch options, which Steam rewrites
         // from memory when it closes. So it is written now if Steam is closed, and otherwise
@@ -1719,16 +1724,16 @@ async function showLaunchFailure(info) {
         fixBtn.onclick = async () => {
             fixBtn.disabled = true;
             fixBtn.textContent = 'Applying…';
-            const r = await window.api.steamUseOpenGL(steamIds);
+            const r = await window.api.steamUseOpenGL(steamIds, steamFix);
             if (r?.error) {
                 fixBtn.disabled = false;
-                fixBtn.textContent = 'Use OpenGL';
+                fixBtn.textContent = fixLabel;
                 $('pr-message').textContent = r.error;
                 return;
             }
             fixBtn.textContent = '✓ Applied';
             if (!r?.pending) {
-                $('pr-message').textContent = 'Done. Start it again, from Steam or from here. To undo it, remove PROTON_USE_WINED3D=1 from the game\'s launch options in Steam.';
+                $('pr-message').textContent = `Done. Start it again, from Steam or from here. To undo it, remove ${fixVar} from the game's launch options in Steam.`;
                 return;
             }
             fixBtn.textContent = '✓ Saved';

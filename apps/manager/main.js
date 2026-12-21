@@ -4819,10 +4819,11 @@ function _steamOverlayWanted() {
 }
 
 // Steam games switched to OpenGL, by app id. See "Steam games on an old GPU" below.
-function _steamOpenGLWanted() {
-    try { return new Set(JSON.parse(db.prepare("SELECT value FROM settings WHERE key='steam_opengl'").get()?.value || '[]').map(String)); }
+function _steamOpenGLWanted(key = 'steam_opengl') {
+    try { return new Set(JSON.parse(db.prepare("SELECT value FROM settings WHERE key=?").get(key)?.value || '[]').map(String)); }
     catch { return new Set(); }
 }
+const _steamEGLWanted = () => _steamOpenGLWanted('steam_egl');
 
 let _steamOverlayTimer = null;
 let _steamOverlayLast = null;   // the last sync's result, for the settings card
@@ -4834,6 +4835,12 @@ function syncSteamOverlay() {
     catch (e) { r = { ok: false, error: e.message }; }
     try { g = steamLaunchOptions.sync(db, _steamOpenGLWanted(), { feature: 'opengl' }); }
     catch (e) { g = { ok: false, error: e.message }; }
+    let x;
+    try { x = steamLaunchOptions.sync(db, _steamEGLWanted(), { feature: 'egl' }); }
+    catch (e) { x = { ok: false, error: e.message }; }
+    if (x.ok && (x.added || x.removed)) console.log(`[egl] Steam launch options: ${x.added} added, ${x.removed} taken off`);
+    if (x.error) console.error('[egl] Steam launch options:', x.error);
+    g = { ...g, pending: g.pending || x.pending, error: g.error || x.error };
     _steamOverlayLast = { ...r, at: Date.now() };
     if (r.ok && (r.added || r.removed)) console.log(`[mangohud] Steam launch options: ${r.added} added, ${r.removed} taken off`);
     if (r.error) console.error('[mangohud] Steam launch options:', r.error);
@@ -4956,12 +4963,43 @@ async function checkSteamD3d({ appids = null, since } = {}) {
     });
 }
 
+// Native Steam games whose window could not open, read from Steam's own console log. Not tied
+// to the GPU: the cause is the old SDL in Steam's runtime container meeting this host's GLX.
+function checkSteamGlx({ appids = null, since = 0 } = {}) {
+    if (!db) return;
+    const done = _steamEGLWanted();
+    let found = [];
+    try {
+        const roots = [...new Set(host.steamLibraryPaths().map(p => { try { return fs.realpathSync(path.dirname(p)); } catch { return path.dirname(p); } }))];
+        found = steamD3d.glxFailures(roots, { since }).filter(f => !done.has(f.appid) && (!appids || appids.has(f.appid)));
+    } catch (e) { console.error('[steam-glx]', e.message); return; }
+    if (!found.length) return;
+    const names = found.map(f => {
+        try { return db.prepare('SELECT Game FROM games WHERE SteamAppID=?').get(f.appid)?.Game || f.name || `Steam game ${f.appid}`; }
+        catch { return f.name || `Steam game ${f.appid}`; }
+    });
+    console.log(`[steam-glx] no GLX visual for: ${names.join(', ')}`);
+    const many = names.length > 1;
+    broadcast('game-launch-failed', {
+        title: names.length > 2 ? `${names[0]} and ${names.length - 1} more` : names.join(' and '),
+        code: 'STEAM_GLX',
+        steamAppIds: found.map(f => f.appid),
+        steamFix: 'egl',
+        message: `${many ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : 'This game'} could not open ${many ? 'their windows' : 'its window'} ("Couldn't find matching GLX visual"). ` +
+                 `Steam runs ${many ? 'these Linux games' : 'this Linux game'} in a container with an older copy of SDL, which fails to set up OpenGL through GLX on this computer. ` +
+                 `Telling SDL to use EGL instead usually fixes it.`,
+        log: found.map(f => f.line).join('\n'),
+    });
+}
+
 // The first look waits for the window, and only reports failures since the last look.
 ipcMain.once('renderer-ready', () => setTimeout(() => {
     let since = 0;
     try { since = Number(db.prepare("SELECT value FROM settings WHERE key='steam_d3d_scan_at'").get()?.value || 0); } catch {}
     try { db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('steam_d3d_scan_at', ?)").run(String(Date.now())); } catch {}
     checkSteamD3d({ since }).catch(() => {});
+    // After the Direct3D check, so two dialogs do not land at once.
+    setTimeout(() => { try { checkSteamGlx({ since }); } catch {} }, 4000);
 }, 8000));
 
 // A Steam game Clarity just asked Steam to start: look at its log once it has had time to fail.
@@ -4971,6 +5009,7 @@ function watchSteamLaunch(cmd) {
     const since = Date.now();
     for (const ms of [40000, 90000]) {
         setTimeout(() => checkSteamD3d({ appids: new Set([id]), since }).catch(() => {}), ms);
+        setTimeout(() => { try { checkSteamGlx({ appids: new Set([id]), since }); } catch {} }, ms + 2000);
     }
 }
 
@@ -4990,11 +5029,12 @@ function protonSteamGames() {
 }
 ipcMain.handle('steam-proton-games', () => protonSteamGames().filter(id => !_steamOpenGLWanted().has(id)).length);
 
-ipcMain.handle('steam-use-opengl', (_, appids) => {
-    if (appids === 'all') appids = protonSteamGames();
-    const set = _steamOpenGLWanted();
+ipcMain.handle('steam-use-opengl', (_, appids, fix = 'opengl') => {
+    const key = fix === 'egl' ? 'steam_egl' : 'steam_opengl';
+    if (appids === 'all' && key === 'steam_opengl') appids = protonSteamGames();
+    const set = _steamOpenGLWanted(key);
     for (const a of Array.isArray(appids) ? appids : []) if (/^\d+$/.test(String(a))) set.add(String(a));
-    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('steam_opengl', ?)").run(JSON.stringify([...set]));
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").run(key, JSON.stringify([...set]));
     const r = syncSteamOverlay();
     return { ok: !r.openglError, pending: !!r.openglPending, error: r.openglError || '' };
 });

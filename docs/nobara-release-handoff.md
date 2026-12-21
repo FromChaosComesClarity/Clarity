@@ -120,3 +120,9 @@ Vulkan 1.3' on `nobara`, not yet in main:
    It also fixes a bug: `vulkaninfo` failed outright when X refused its connection, so the GPU
    report said "unknown" and the OpenGL offer and default never fired. It now runs with no
    display. Suggested as 1.33.1.
+
+**Native Steam games that cannot open a window.** Forsaken Remastered (native Linux) quit with
+`Couldn't find matching GLX visual`: the old SDL in Steam's "Linux Runtime 1.0" container cannot set
+up GLX on this machine. `SDL_VIDEO_X11_FORCE_EGL=1` fixes it (verified: the intro plays). Clarity
+now finds SDL's message in Steam's console log and offers that variable in the game's launch
+options, sharing the line with MangoHud and OpenGL.
