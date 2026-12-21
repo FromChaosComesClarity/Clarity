@@ -4974,7 +4974,24 @@ function watchSteamLaunch(cmd) {
     }
 }
 
+// Every installed Steam game that runs through Proton (it has a prefix). For a GPU where none of
+// them can use Direct3D through Vulkan: the per-game detection only sees Unity games.
+function protonSteamGames() {
+    const ids = new Set();
+    for (const sa of host.steamLibraryPaths()) {
+        let names = [];
+        try { names = fs.readdirSync(sa); } catch {}
+        for (const n of names) {
+            const id = n.match(/^appmanifest_(\d+)\.acf$/)?.[1];
+            if (id && fs.existsSync(path.join(sa, 'compatdata', id, 'pfx'))) ids.add(id);
+        }
+    }
+    return [...ids];
+}
+ipcMain.handle('steam-proton-games', () => protonSteamGames().filter(id => !_steamOpenGLWanted().has(id)).length);
+
 ipcMain.handle('steam-use-opengl', (_, appids) => {
+    if (appids === 'all') appids = protonSteamGames();
     const set = _steamOpenGLWanted();
     for (const a of Array.isArray(appids) ? appids : []) if (/^\d+$/.test(String(a))) set.add(String(a));
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('steam_opengl', ?)").run(JSON.stringify([...set]));

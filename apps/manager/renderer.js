@@ -9364,7 +9364,24 @@ function renderVulkanNote(v) {
     const what = v.level === 'none'
         ? 'No graphics card here offers Vulkan'
         : `${escHtml(v.name)} offers Vulkan ${escHtml(v.version)}`;
-    el.innerHTML = `<b>Many Windows games will need OpenGL on this computer.</b> ${what}, and Proton's Direct3D layer needs 1.3. If a game closes as soon as it starts, Clarity offers to switch that game to OpenGL.`;
+    el.innerHTML = `<b>Windows games need OpenGL on this computer.</b> ${what}, and Proton's Direct3D layers need 1.3. Clarity starts the games it launches through OpenGL already. Steam starts its own, so for those the setting goes into Steam's launch options.`
+        + `<div id="gaming-steam-opengl" style="display:none; margin-top:7px;"><button style="width:100%; font-size:11px; padding:7px;"></button><div class="st" style="margin-top:4px; color:var(--text_dim);"></div></div>`;
+    window.api.steamProtonGames?.().then(n => {
+        const box = document.getElementById('gaming-steam-opengl');
+        if (!box || !n) return;
+        box.style.display = '';
+        const b = box.querySelector('button'), st = box.querySelector('.st');
+        b.textContent = `Use OpenGL for my Windows Steam games (${n})`;
+        b.onclick = async () => {
+            b.disabled = true;
+            const r = await window.api.steamUseOpenGL('all');
+            if (r?.error) { b.disabled = false; st.textContent = r.error; return; }
+            b.textContent = '✓ Saved';
+            st.textContent = r?.pending
+                ? 'Steam is open, and it rewrites these settings when it closes, so they are written the moment it closes. A game whose launch options you set yourself is left alone.'
+                : 'Done. A game whose launch options you set yourself was left alone.';
+        };
+    }).catch(() => {});
 }
 
 // Split out from init so the Re-check button can redraw from fresh data. Re-reading is the

@@ -49,7 +49,12 @@ Facts, not copy. Write the words the way Jose's memory there says.
    the Omarchy theme: the default on a fresh install, a "Wear …" button for everyone else.
 6. **System tuning report and performance power profile while playing** now work outside Omarchy
    (the power profile wherever `powerprofilesctl` answers).
-7. **Smaller:** KDE's Konsole (and GNOME's terminals) can now run installs; Control Panel cards are
+7. **OpenGL by default on such a GPU.** Windows games Clarity launches use OpenGL automatically
+   there, and the Gaming Setup card can set it for every Windows Steam game in one click. Found
+   with Fallout 1 and 2 (GOG and Steam), whose high-resolution patch uses Direct3D 7/9 and died
+   after the "Play / Setup" launcher. Verified: GOG Fallout keeps running with OpenGL and dies
+   without it.
+8. **Smaller:** KDE's Konsole (and GNOME's terminals) can now run installs; Control Panel cards are
    readable on light themes (they were a dark slab before, on every light theme).
 
 ## Verified on Nobara, and what was not

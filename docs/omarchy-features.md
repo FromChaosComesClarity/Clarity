@@ -273,6 +273,12 @@ be Omarchy's at all, and now answer everywhere. The code is `packages/core/gamin
   line as `PROTON_USE_WINED3D=1 mangohud %command%`, whichever was added first. Verified on Star
   Racer (Unity 6): runs, with the overlay, at its own 640x360. Four more games in the same library
   had the same crash: SIGNALIS, Wizordum, New Star GP, Old School Rally.
+- **OpenGL is the default there, not a per-game fix.** Every Vulkan path Proton has for Direct3D
+  fails below 1.3, the D7VK/D8VK layers for Direct3D 7 and 8 included: Fallout 1 and 2 (their
+  high-resolution patch) died after the launcher and ran with `PROTON_USE_WINED3D=1`. Games Clarity
+  launches get it automatically unless their own variables set it; the Gaming Setup card offers it
+  for every Windows Steam game at once, since only Unity games are detected one by one.
+  ⚠️ `vulkaninfo` fails outright when X refuses its connection, so it is run with no display.
 - **The tuning report (§8)** and **the performance power profile while playing (§9)**, the latter
   wherever `powerprofilesctl` answers.
 - **Clarity wears the Plasma colour scheme**, accent included, live, in the Manager and Couch. Same
