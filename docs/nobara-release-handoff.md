@@ -130,3 +130,10 @@ options, sharing the line with MangoHud and OpenGL.
 **OpenMW on an older GPU.** GOG's high-end OpenMW preset froze it on the HD 4600. On a GPU below
 Vulkan 1.3 Clarity now turns shadows, distant terrain, groundcover, lights and forced shaders down
 when it first copies GOG's settings in; a settings file that already exists is left alone.
+
+**GOG registry values, and Fallout 3.** Clarity now applies the registry values a GOG install
+script would write (never the script itself) before launch when they are missing; Fallout 3's
+launcher needed one. Fallout 3 also gets a recipe on Intel graphics: Wine reports an NVIDIA card,
+or the game quits before its intro. Verified on the HD 4600: launcher shows Play, Bethesda intro
+plays. The "OpenGL for my Windows Steam games" button no longer touches Steam's own tools (Proton,
+runtimes), and takes back what it wrote to them.

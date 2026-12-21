@@ -4825,11 +4825,37 @@ function _steamOpenGLWanted(key = 'steam_opengl') {
 }
 const _steamEGLWanted = () => _steamOpenGLWanted('steam_egl');
 
+// Steam's own tools (Proton builds, the Linux runtimes) have prefixes and manifests like games.
+// They are told apart by the toolmanifest.vdf in their folder, and never get launch options.
+function steamToolIds() {
+    const ids = new Set();
+    for (const sa of host.steamLibraryPaths()) {
+        let names = [];
+        try { names = fs.readdirSync(sa); } catch {}
+        for (const n of names) {
+            const id = n.match(/^appmanifest_(\d+)\.acf$/)?.[1];
+            if (!id) continue;
+            try {
+                const dir = fs.readFileSync(path.join(sa, n), 'utf8').match(/"installdir"\s+"([^"]+)"/)?.[1];
+                if (dir && fs.existsSync(path.join(sa, 'common', dir, 'toolmanifest.vdf'))) ids.add(id);
+            } catch {}
+        }
+    }
+    return ids;
+}
+
 let _steamOverlayTimer = null;
 let _steamOverlayLast = null;   // the last sync's result, for the settings card
 
 // Both things Clarity keeps in Steam's launch options, written in one pass while Steam is closed.
 function syncSteamOverlay() {
+    // An earlier version also gave OpenGL to Steam's tools. Taking them out of the list is what
+    // takes the words back off them at this sync.
+    try {
+        const tools = steamToolIds(), want = _steamOpenGLWanted();
+        const kept = [...want].filter(id => !tools.has(id));
+        if (kept.length !== want.size) db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('steam_opengl', ?)").run(JSON.stringify(kept));
+    } catch {}
     let r, g;
     try { r = steamLaunchOptions.sync(db, _steamOverlayWanted()); }
     catch (e) { r = { ok: false, error: e.message }; }
@@ -5025,7 +5051,8 @@ function protonSteamGames() {
             if (id && fs.existsSync(path.join(sa, 'compatdata', id, 'pfx'))) ids.add(id);
         }
     }
-    return [...ids];
+    const tools = steamToolIds();
+    return [...ids].filter(id => !tools.has(id));
 }
 ipcMain.handle('steam-proton-games', () => protonSteamGames().filter(id => !_steamOpenGLWanted().has(id)).length);
 

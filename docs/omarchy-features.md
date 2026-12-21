@@ -290,6 +290,13 @@ be Omarchy's at all, and now answer everywhere. The code is `packages/core/gamin
   stuttered in the first cell until OpenMW's watchdog reported it frozen. On a GPU below Vulkan 1.3
   Clarity now turns those down as it copies the file in, and never edits one already there. With
   them down, the same new game ran 50 seconds in that cell without freezing; frame rate not measured.
+- **GOG registry values, for every game** (after 1.33.0). Clarity never runs a GOG install
+  script, but now applies its `setRegistry` actions before launch when they are missing (HKLM
+  Software keys also under WOW6432Node). Fallout 3's launcher said "does not appear to be
+  installed" without `Installed Path`. Fallout 3 then quit silently on Intel graphics until Wine
+  reported an NVIDIA card (`HKCU\Software\Wine\Direct3D`), now a recipe on Intel hosts.
+- **Road Rash 30th Anniversary's videos are MP4**, which Valve's Proton 9 shows as colour bars and
+  GE-Proton plays. That is a Steam compatibility-tool choice, not something Clarity sets.
 - **The tuning report (§8)** and **the performance power profile while playing (§9)**, the latter
   wherever `powerprofilesctl` answers.
 - **Clarity wears the Plasma colour scheme**, accent included, live, in the Manager and Couch. Same

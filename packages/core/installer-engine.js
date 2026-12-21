@@ -1380,6 +1380,17 @@ async function launchGame(gameId, opts = {}) {
     // here rather than spawned, so the face can offer to install one instead.
     host.runtime.assertAvailable(proton);
 
+    // The registry values GOG's installer would have written (see applyGogScriptRegistry).
+    if (installPath && fs.existsSync(path.join(prefix, 'pfx'))) {
+        try { await applyGogScriptRegistry(game, installPath, prefix, proton); }
+        catch (e) { console.error('[launch] GOG registry values not written:', e.message); }
+    }
+
+    if (isFallout3(game) && fs.existsSync(path.join(prefix, 'pfx'))) {
+        try { await applyFallout3Fix(prefix, proton); }
+        catch (e) { console.error('[launch] Fallout 3 fix failed:', e.message); }
+    }
+
     // Per-game fix (see applyFalloutNewCaliforniaFix). Runs before the spawn so the game
     // finds its config and registry on this launch rather than the next one, and is
     // self-healing: a prefix that gets rebuilt is re-seeded automatically. It must never
@@ -2172,6 +2183,78 @@ async function applyFalloutNewCaliforniaFix(installPath, prefix, proton) {
     });
 }
 
+// ── The registry half of goggame-<id>.script, for every GOG game ─────────────
+// The script is not run (its actions can execute bundled programs), but its setRegistry actions
+// are plain values and safe to apply. Without them a launcher that looks itself up in the
+// registry refuses to start: Fallout 3's said "Fallout 3 does not appear to be installed" on a
+// complete install, because "Installed Path" under Bethesda Softworks\Fallout3 was never written.
+//
+// Applied only when a value is missing, so a launch normally costs one read of the prefix's
+// registry files. A HKLM\Software key is written to WOW6432Node too: GOG's installer is 32-bit,
+// so on Windows that is where it lands, and where a 32-bit launcher reads it.
+function gogScriptRegistry(installPath, appId) {
+    let script;
+    try { script = JSON.parse(fs.readFileSync(resolvePathCaseInsensitive(path.join(installPath, `goggame-${appId}.script`)), 'utf8')); }
+    catch { return []; }
+    const winPath = host.runtime.toWindowsPath(installPath);
+    const out = [];
+    for (const a of script?.actions || []) {
+        const i = a?.install;
+        if (i?.action !== 'setRegistry' || !i.arguments) continue;
+        const langs = a.languages || ['*'];
+        if (!langs.includes('*') && !langs.some(l => /^en/i.test(l))) continue;
+        const { root, subkey, valueName = '', valueData = '', valueType = 'string' } = i.arguments;
+        if (!/^HKEY_(LOCAL_MACHINE|CURRENT_USER)$/.test(root || '') || !subkey) continue;
+        const data = String(valueData).replace(/\{app\}/gi, winPath);
+        if (valueType !== 'string' && valueType !== 'dword') continue;
+        const keys = [subkey];
+        if (root === 'HKEY_LOCAL_MACHINE' && /^software\\/i.test(subkey) && !/wow6432node/i.test(subkey)) {
+            keys.push(subkey.replace(/^software\\/i, 'Software\\WOW6432Node\\'));
+        }
+        for (const k of keys) out.push({ root, subkey: k, valueName, data, valueType });
+    }
+    return out;
+}
+
+function regHas(prefix, v) {
+    const file = path.join(prefix, 'pfx', v.root === 'HKEY_LOCAL_MACHINE' ? 'system.reg' : 'user.reg');
+    let text = '';
+    try { text = fs.readFileSync(file, 'utf8').toLowerCase(); } catch { return false; }
+    const head = `[${v.subkey.replace(/\\/g, '\\\\').toLowerCase()}]`;
+    const at = text.indexOf(head);
+    if (at < 0) return false;
+    const end = text.indexOf('\n[', at + head.length);
+    const block = text.slice(at, end < 0 ? undefined : end);
+    return block.includes(v.valueName ? `"${v.valueName.toLowerCase()}"=` : '@=');
+}
+
+async function applyGogScriptRegistry(game, installPath, prefix, proton) {
+    if (!(game.store || '').toLowerCase().includes('gog') || !game.app_id) return 0;
+    const missing = gogScriptRegistry(installPath, String(game.app_id)).filter(v => !regHas(prefix, v));
+    if (!missing.length) return 0;
+    const esc = s => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    let reg = 'Windows Registry Editor Version 5.00\r\n';
+    for (const v of missing) {
+        const name = v.valueName ? `"${esc(v.valueName)}"` : '@';
+        const val = v.valueType === 'dword'
+            ? `dword:${(Number(v.data) >>> 0).toString(16).padStart(8, '0')}`
+            : `"${esc(v.data)}"`;
+        reg += `\r\n[${v.root}\\${v.subkey}]\r\n${name}=${val}\r\n`;
+    }
+    const regFile = path.join(os.tmpdir(), `gog_script_reg_${game.app_id}.reg`);
+    fs.writeFileSync(regFile, reg, 'utf8');
+    const cmd = await host.runtime.regeditCommand({ prefix, runtimePath: proton, regFile });
+    await new Promise(resolve => {
+        const finish = () => { try { fs.unlinkSync(regFile); } catch {} resolve(); };
+        const proc = spawn(cmd.cmd, cmd.args, { env: cmd.env, stdio: 'ignore' });
+        const timer = setTimeout(() => { try { proc.kill('SIGKILL'); } catch {} finish(); }, 30000);
+        proc.on('close', () => { clearTimeout(timer); finish(); });
+        proc.on('error', () => { clearTimeout(timer); finish(); });
+    });
+    console.log(`[launch] wrote ${missing.length} registry value(s) from GOG's install script`);
+    return missing.length;
+}
+
 // ── OpenMW (GOG) ─────────────────────────────────────────────────────────────
 // GOG sells OpenMW as its own product beside Morrowind, the engine plus a complete copy of
 // the game in BaseGame/. Pressed Play, it opened nothing at all, and its log said why:
@@ -2520,6 +2603,45 @@ const TW1_LANGUAGES = {
  * The desktop is set per prefix, and every game here gets a prefix of its own, so this
  * cannot follow anything else around.
  */
+// ── Fallout 3 (GOG) on Intel graphics ────────────────────────────────────────
+// The game quits before its first frame when Direct3D reports an Intel adapter, a known fault
+// in its hardware detection, measured on an HD 4600 under Proton's OpenGL path. Wine lets a
+// prefix report another adapter; an NVIDIA GeForce 9800 GT (10de:0614) era card is what the game
+// was built for. Applied only on a host whose graphics are Intel, and only into the game's own
+// prefix, where nothing else reads it.
+const F3_APP_IDS = new Set(['1454315831', '1248282609']);
+function isFallout3(game) {
+    return (game?.store || '').toLowerCase() === 'gog' && F3_APP_IDS.has(String(game?.app_id));
+}
+function hostGpuIsIntel() {
+    try {
+        return fs.readdirSync('/sys/class/drm').filter(d => /^card\d+$/.test(d)).some(d => {
+            const dev = path.join('/sys/class/drm', d, 'device');
+            try { return fs.readFileSync(path.join(dev, 'vendor'), 'utf8').trim() === '0x8086'
+                      && fs.readFileSync(path.join(dev, 'boot_vga'), 'utf8').trim() === '1'; }
+            catch { return false; }
+        });
+    } catch { return false; }
+}
+async function applyFallout3Fix(prefix, proton) {
+    if (!hostGpuIsIntel()) return;
+    let user = '';
+    try { user = fs.readFileSync(path.join(prefix, 'pfx', 'user.reg'), 'utf8'); } catch { return; }
+    if (/^\[Software\\\\Wine\\\\Direct3D\][^[]*"VideoPciVendorID"/mi.test(user)) return;
+    const regFile = path.join(os.tmpdir(), 'fallout3_gpu.reg');
+    fs.writeFileSync(regFile, 'Windows Registry Editor Version 5.00\r\n\r\n[HKEY_CURRENT_USER\\Software\\Wine\\Direct3D]\r\n'
+        + '"VideoPciVendorID"=dword:000010de\r\n"VideoPciDeviceID"=dword:00000614\r\n"VideoMemorySize"="1024"\r\n');
+    const cmd = await host.runtime.regeditCommand({ prefix, runtimePath: proton, regFile });
+    await new Promise(resolve => {
+        const finish = () => { try { fs.unlinkSync(regFile); } catch {} resolve(); };
+        const proc = spawn(cmd.cmd, cmd.args, { env: cmd.env, stdio: 'ignore' });
+        const timer = setTimeout(() => { try { proc.kill('SIGKILL'); } catch {} finish(); }, 30000);
+        proc.on('close', () => { clearTimeout(timer); finish(); });
+        proc.on('error', () => { clearTimeout(timer); finish(); });
+    });
+    console.log('[launch] Fallout 3: Intel graphics, reporting another GPU to the game');
+}
+
 function isRoadRash(game) {
     return (game?.store || '').toLowerCase() === 'custom' && /^cn_roadrash$/i.test(String(game?.id || ''));
 }
@@ -3235,6 +3357,7 @@ function recipeFor(game) {
     if (isFalloutNewCalifornia(game))    return byId('falloutnewcalifornia');
     if (isWitcher1EnhancedEdition(game)) return byId('witcher1ee');
     if (isRoadRash(game))                return byId('roadrash');
+    if (isFallout3(game))                return byId('fallout3');
     if (isGogOpenMW(game))               return byId('openmw');
     if (isTheWay(game))                  return byId('theway');
     const named = gameFixes.fixFor(game.executable || game.launch_target || '');
@@ -3256,8 +3379,8 @@ module.exports = {
     gogExchangeCode, gogStatus, gogLogout, epicAuthCode, epicStatus,
     isFalloutLondon, applyFalloutLondonFix,
     isWitcher1EnhancedEdition, applyWitcher1EnhancedEditionFix,
-    isRoadRash, applyRoadRashFix,
-    isGogOpenMW, applyOpenMWFix, setOpenMWSettings,
+    isRoadRash, applyRoadRashFix, isFallout3, applyFallout3Fix, hostGpuIsIntel,
+    isGogOpenMW, applyOpenMWFix, setOpenMWSettings, gogScriptRegistry, applyGogScriptRegistry,
     isTheWay, theWayScale, syncTheWayBinds, translateBinds, parsePadbinds, RELAY_LAYOUT, WINDOWS_XBOX,
     findNativeDosbox, dosboxInstallHint, isGogDosGame, applyGogSupportFiles, engineSetting,
     findShippedWrappers,
