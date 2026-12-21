@@ -2194,6 +2194,54 @@ function isGogOpenMW(game) {
     return (game?.store || '').toLowerCase() === 'gog' && String(game?.app_id) === OPENMW_APP_ID;
 }
 
+/*
+ * GOG's settings.cfg is a high-end preset: shadows on everything (indoors too), distant terrain,
+ * groundcover, 64 lights, every shader forced on. On an Intel HD 4600 OpenMW stuttered on the
+ * first cell and its watchdog then reported it frozen. On a GPU that cannot run Proton's Vulkan
+ * paths (the same test as the OpenGL default) those are turned down as the file is copied in.
+ * Only a file Clarity has just put there: one OpenMW or the player has written is never edited.
+ */
+const OPENMW_LIGHT = {
+    Shadows: { 'enable shadows': 'false', 'enable indoor shadows': 'false' },
+    Terrain: { 'distant terrain': 'false', 'object paging': 'false' },
+    Groundcover: { enabled: 'false' },
+    Shaders: { 'force shaders': 'false', 'max lights': '8' },
+};
+
+// Set keys in an OpenMW settings.cfg, keeping every other line as it was.
+function setOpenMWSettings(file, wanted = OPENMW_LIGHT) {
+    const lines = fs.readFileSync(file, 'utf8').split('\n');
+    const left = JSON.parse(JSON.stringify(wanted));
+    let section = '';
+    const flush = (at) => {
+        const rest = left[section];
+        if (!rest) return 0;
+        const add = Object.entries(rest).map(([k, v]) => `${k} = ${v}`);
+        delete left[section];
+        lines.splice(at, 0, ...add);
+        return add.length;
+    };
+    for (let i = 0; i < lines.length; i++) {
+        const sec = lines[i].match(/^\s*\[([^\]]+)\]\s*$/);
+        if (sec) {
+            // Keys this section still lacks go at its end, before any blank lines.
+            let at = i; while (at > 0 && !lines[at - 1].trim()) at--;
+            i += flush(at);
+            section = sec[1];
+            continue;
+        }
+        const kv = lines[i].match(/^\s*([^=#]+?)\s*=/);
+        if (kv && left[section] && kv[1] in left[section]) {
+            lines[i] = `${kv[1]} = ${left[section][kv[1]]}`;
+            delete left[section][kv[1]];
+        }
+    }
+    let end = lines.length; while (end > 0 && !lines[end - 1].trim()) end--;
+    flush(end);
+    const tail = Object.entries(left).map(([s, kv]) => `\n\n[${s}]\n` + Object.entries(kv).map(([k, v]) => `${k} = ${v}`).join('\n')).join('');
+    fs.writeFileSync(file, lines.join('\n').replace(/\n*$/, '') + tail + '\n');
+}
+
 function applyOpenMWFix(installPath, prefix) {
     const support = path.join(installPath, 'gog-support', OPENMW_APP_ID, 'config');
     let files = [];
@@ -2210,6 +2258,10 @@ function applyOpenMWFix(installPath, prefix) {
                 fs.copyFileSync(path.join(support, name), dst);
                 fs.chmodSync(dst, 0o644);   // OpenMW rewrites settings.cfg and the storage files
                 copied++;
+                if (name === 'settings.cfg' && host.runtime.gpuLimited?.()) {
+                    setOpenMWSettings(dst);
+                    console.log('[launch] OpenMW: older GPU, GOG\'s graphics preset turned down');
+                }
             } catch {}
         }
     }
@@ -3205,7 +3257,7 @@ module.exports = {
     isFalloutLondon, applyFalloutLondonFix,
     isWitcher1EnhancedEdition, applyWitcher1EnhancedEditionFix,
     isRoadRash, applyRoadRashFix,
-    isGogOpenMW, applyOpenMWFix,
+    isGogOpenMW, applyOpenMWFix, setOpenMWSettings,
     isTheWay, theWayScale, syncTheWayBinds, translateBinds, parsePadbinds, RELAY_LAYOUT, WINDOWS_XBOX,
     findNativeDosbox, dosboxInstallHint, isGogDosGame, applyGogSupportFiles, engineSetting,
     findShippedWrappers,

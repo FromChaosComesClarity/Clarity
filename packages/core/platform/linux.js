@@ -1260,7 +1260,7 @@ const runtime = {
     resolve: resolveRuntime,
     isRuntimeDir: isProtonDir,
     inUse, canRun, assertAvailable,
-    compatEnv, buildLaunch, buildRedistLaunch, wrapScaled, regeditCommand, winebootCommand,
+    compatEnv, gpuLimited, buildLaunch, buildRedistLaunch, wrapScaled, regeditCommand, winebootCommand,
     toWindowsPath, diagnose, unavailableError,
     findAntiCheatRuntime,
     startupSteps: () => STARTUP_STEPS,

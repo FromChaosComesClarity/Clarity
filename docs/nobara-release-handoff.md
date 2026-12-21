@@ -126,3 +126,7 @@ Vulkan 1.3' on `nobara`, not yet in main:
 up GLX on this machine. `SDL_VIDEO_X11_FORCE_EGL=1` fixes it (verified: the intro plays). Clarity
 now finds SDL's message in Steam's console log and offers that variable in the game's launch
 options, sharing the line with MangoHud and OpenGL.
+
+**OpenMW on an older GPU.** GOG's high-end OpenMW preset froze it on the HD 4600. On a GPU below
+Vulkan 1.3 Clarity now turns shadows, distant terrain, groundcover, lights and forced shaders down
+when it first copies GOG's settings in; a settings file that already exists is left alone.

@@ -285,6 +285,11 @@ be Omarchy's at all, and now answer everywhere. The code is `packages/core/gamin
   ran with `SDL_VIDEO_X11_FORCE_EGL=1`. The same binary outside the container ran without it. Clarity
   reads SDL's message from Steam's `logs/console-linux.txt` and offers the variable in the game's
   launch options, beside MangoHud and OpenGL (all 144 add/remove orders give the file back).
+- **OpenMW's preset fits the GPU** (after 1.33.0). GOG's OpenMW ships a high-end `settings.cfg`
+  (shadows everywhere, distant terrain, groundcover, 64 lights, forced shaders). On the HD 4600 it
+  stuttered in the first cell until OpenMW's watchdog reported it frozen. On a GPU below Vulkan 1.3
+  Clarity now turns those down as it copies the file in, and never edits one already there. With
+  them down, the same new game ran 50 seconds in that cell without freezing; frame rate not measured.
 - **The tuning report (§8)** and **the performance power profile while playing (§9)**, the latter
   wherever `powerprofilesctl` answers.
 - **Clarity wears the Plasma colour scheme**, accent included, live, in the Manager and Couch. Same
