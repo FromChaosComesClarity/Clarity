@@ -2205,8 +2205,9 @@ const REG_ROOTS = { HKLM: 'HKEY_LOCAL_MACHINE', HKEY_LOCAL_MACHINE: 'HKEY_LOCAL_
                     HKCU: 'HKEY_CURRENT_USER', HKEY_CURRENT_USER: 'HKEY_CURRENT_USER' };
 function gogScriptRegistry(installPath, appId) {
     let script;
+    // A game with no script still gets Galaxy's own values, below.
     try { script = JSON.parse(fs.readFileSync(resolvePathCaseInsensitive(path.join(installPath, `goggame-${appId}.script`)), 'utf8')); }
-    catch { return []; }
+    catch { script = {}; }
     const winPath = host.runtime.toWindowsPath(installPath);
     const out = [];
     for (const a of script?.actions || []) {
@@ -2234,7 +2235,32 @@ function gogScriptRegistry(installPath, appId) {
         }
         for (const k of keys) out.push({ root, subkey: k, valueName, data, valueType });
     }
+    // What Galaxy itself records for every game, under GOG.com\Games\<id>, and which no script
+    // lists because Galaxy writes it on its own. GOG's launchers read it: Diablo's builds every
+    // button's command from "path" and, without it, tried to start "ERROR\DX\Diablo.exe", so its
+    // menu opened nothing. "path" carries no trailing backslash, the launcher appends "\DX\...".
+    for (const v of gogGalaxyValues(installPath, appId)) {
+        for (const k of [`Software\\GOG.com\\Games\\${appId}`, `Software\\WOW6432Node\\GOG.com\\Games\\${appId}`]) {
+            out.push({ root: 'HKEY_LOCAL_MACHINE', subkey: k, valueName: v[0], data: v[1], valueType: 'string' });
+        }
+    }
     return out;
+}
+
+function gogGalaxyValues(installPath, appId) {
+    let info = {};
+    try { info = JSON.parse(fs.readFileSync(resolvePathCaseInsensitive(path.join(installPath, `goggame-${appId}.info`)), 'utf8')); }
+    catch {}
+    const win = host.runtime.toWindowsPath(installPath).replace(/\\+$/, '');
+    const vals = [['path', win], ['gameID', String(appId)], ['productID', String(appId)]];
+    if (info.name) vals.push(['gameName', String(info.name)]);
+    const primary = (info.playTasks || []).find(t => t.isPrimary && t.path) || (info.playTasks || []).find(t => t.category === 'game' && t.path);
+    if (primary) {
+        const exe = `${win}\\${String(primary.path).replace(/\//g, '\\')}`;
+        vals.push(['exe', exe], ['exeFile', exe.split('\\').pop()]);
+        vals.push(['workingDir', primary.workingDir ? `${win}\\${String(primary.workingDir).replace(/\//g, '\\')}` : win]);
+    }
+    return vals;
 }
 
 function regHas(prefix, v) {
