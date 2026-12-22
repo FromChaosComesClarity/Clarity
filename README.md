@@ -2,7 +2,7 @@
 
 # Clarity
 
-### *the game manager for Omarchy*
+### *the game manager for Omarchy and Nobara*
 
 ![version](https://img.shields.io/github/v/release/FromChaosComesClarity/Clarity?label=version&color=2fe0d6&style=flat-square)
 ![status](https://img.shields.io/badge/status-Experimental-ff5fa2?style=flat-square)
@@ -16,7 +16,7 @@ mods, in one place. One AppImage, four faces, no cloud, no launcher farm.
 
 ### **[More info on the website.](https://fromchaoscomesclarity.github.io/ClarityWebSite/)**
 
-Experimental. I use it every day on my own machine and it is still rough in places. This is the
+Experimental. I use it every day on my own machines and it is still rough in places. This is the
 Linux version, there is a Mac fork
 [here](https://github.com/FromChaosComesClarity/Clarity-Mac).
 
@@ -51,11 +51,27 @@ up and down move, one button goes in, one goes back. You can install, scrape, ma
 set compatibility and play from it without going back to the desk.
 [More about it here.](https://fromchaoscomesclarity.github.io/ClarityWebSite/news.html#crt-face)
 
+## Where it runs
+
+Officially supported on **Omarchy** and **Nobara**, the two desktops it is built and tested on.
+It runs on most other recent Linux systems too: the AppImage needs glibc 2.34 or newer, which
+means anything from about 2021 onward.
+
+On any Linux desktop, Control Panel &rarr; Desktop &rarr; **Gaming Setup** lists the tools Clarity
+uses to run games (umu-launcher, DOSBox, Wine, gamescope, MangoHud and the rest) and says which
+are missing. On Fedora, Nobara, Arch and Omarchy it installs them too, in a terminal you watch,
+with your own password. Clarity never runs sudo for you.
+
+On a graphics chip too old for Proton's Direct3D layers (below Vulkan 1.3), Clarity says so, and
+offers to switch a game that crashes that way to OpenGL, Steam games included.
+
+On KDE Plasma it wears your colour scheme, accent included.
+
 ## On Omarchy
 
 There is a [plugin](https://github.com/FromChaosComesClarity/omarchy-clarity) too: a bar widget,
-and a launcher overlay where you type a few letters and press Enter. Clarity picks up your
-Omarchy theme and opens games fullscreen on the screen you chose.
+and a launcher overlay where you type a few letters and press Enter. Clarity wears your Omarchy
+theme, follows it when you change it, and opens games fullscreen on the screen you chose.
 
 ## Build it
 
