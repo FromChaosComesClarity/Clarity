@@ -115,7 +115,7 @@ function monitors() {
 // keyword form is kept as a fallback. Both are checked for a literal "ok".
 // Every window class a game can arrive under, as one Lua/Hyprland regex. Kept in step with
 // kwin-display.js's GAME_CLASSES, the same problem on a different compositor.
-const GAME_CLASS_RE = '^(steam_app_.*|dosbox.*|scummvm|openbor|gzdoom|uzdoom|ironwail|vkquake|quake.*|raze|buildgdx|ecwolf|cannonball)$';
+const GAME_CLASS_RE = '^(steam_app_.*|dosbox.*|scummvm|openbor|gzdoom|uzdoom|ironwail|vkquake|quake.*|raze|buildgdx|ecwolf|cannonball|devilutionx)$';
 
 const WINDOW_RULES = [
     // Installer floats above the Manager rather than splitting the screen with it. It is a tool
