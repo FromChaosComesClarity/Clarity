@@ -381,6 +381,35 @@ const RECIPES = [
         afterInstall: (exeDir) => daggerfallUnityPath(exeDir),
     },
     {
+        id: 'devilutionx',
+        title: 'DevilutionX',
+        kind: 'Source port',
+        game: 'Diablo',
+        blurb: 'Diablo and Hellfire on a modern engine: any resolution, controllers, the old bugs fixed, and both games from one start. Native on Linux.',
+        source: {
+            name: 'GitHub, diasurgical/devilutionX',
+            url: 'https://github.com/diasurgical/devilutionX/releases/latest',
+            hint: 'On the Releases page, download the Linux AppImage. It is named devilutionx-linux-x86_64.appimage.',
+        },
+        /*
+         * The AppImage, not the .tar.xz. The tarball's binary needs SDL2_image from the system,
+         * which a fresh Omarchy does not have (measured: "libSDL2_image-2.0.so.0 => not found"),
+         * so it would install and then not start. The AppImage carries every library it needs.
+         *
+         * It is unpacked rather than kept whole: started as an AppImage, DevilutionX's base folder
+         * is inside its own mount, so data beside the file is never seen, and --data-dir replaces
+         * the base folder outright and loses the engine's own devilutionx.mpq (it then dies on a
+         * missing font). Unpacked, usr/bin/devilutionx finds its libraries through its runpath
+         * ($ORIGIN/../lib) and its data beside itself, which is where the data is linked.
+         * Saves stay where DevilutionX keeps them, ~/.local/share/diasurgical/devilution.
+         */
+        archive: /^devilutionx.*linux.*x86_64.*\.appimage$/i,
+        samples: ['devilutionx-linux-x86_64.appimage'],
+        dirName: 'DevilutionX',
+        entry: { exe: /^devilutionx$/, platform: 'linux' },
+        data: 'diablo',
+    },
+    {
         id: 'swos2020',
         title: 'SWOS 2020',
         kind: 'Fan game',
@@ -602,6 +631,20 @@ const DATA_SPECS = {
         titles: [/elder scrolls ii\b.*daggerfall/i, /^daggerfall$/i],
         exclude: [/unity/i],
         owned: 'You own Daggerfall but it is not installed. Install it first (it is free on GOG) and this will find it automatically.',
+    },
+
+    // DIABDAT.MPQ is Diablo; Hellfire is four more MPQs, which GOG keeps in hellfire/ and
+    // DevilutionX wants beside the first. With them it offers both games at start, without
+    // them just Diablo. The Belzebub HD mod ships a DIABDAT.MPQ of its own and is left out by
+    // name: the GOG release is the copy the port is built against.
+    diablo: {
+        label: 'Diablo',
+        mainFile: /^diabdat\.mpq$/i,
+        files: [{ find: /^(diabdat|hellfire|hfmonk|hfmusic|hfvoice|hfbard|hfbarb)\.mpq$/i, into: '' }],
+        requireAny: true,
+        titles: [/^diablo(\s*\+\s*hellfire)?$/i, /^diablo:? hellfire$/i],
+        exclude: [/hd mod|belzebub|diablo\s*(ii|iii|iv|2|3|4)\b|immortal|resurrected/i],
+        owned: 'You own Diablo but it is not installed. Install it first and this will find DIABDAT.MPQ automatically.',
     },
 
     // Named by file rather than by folder: every storefront nests the IWAD somewhere
@@ -1023,6 +1066,26 @@ function which(bin) {
 
 // Projects are inconsistent about whether the zip has a top-level folder. Collapse one if
 // it is the only thing there, so every recipe below can assume a flat install directory.
+// An AppImage unpacks itself: --appimage-extract writes squashfs-root/ into the working
+// directory, and needs no FUSE to do it. A copy is made executable rather than the user's own
+// download, which is left exactly as they had it.
+function extractAppImage(file, target) {
+    const tmp = path.join(target, '.clarity-unpack.AppImage');
+    try {
+        fs.copyFileSync(file, tmp);
+        fs.chmodSync(tmp, 0o755);
+        const r = spawnSync(tmp, ['--appimage-extract'], { cwd: target, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, timeout: 120000 });
+        if (r.status !== 0 || !fs.existsSync(path.join(target, 'squashfs-root'))) {
+            return { ok: false, error: `Could not unpack the AppImage: ${((r.stderr || '') + (r.error ? r.error.message : '')).trim().slice(0, 300)}` };
+        }
+        return { ok: true };
+    } catch (e) {
+        return { ok: false, error: `Could not unpack the AppImage: ${e.message}` };
+    } finally {
+        try { fs.unlinkSync(tmp); } catch {}
+    }
+}
+
 function flattenSingleRoot(dir) {
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -1624,6 +1687,9 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
 
     if (path.extname(archivePath).toLowerCase() === '.exe') {
         const got = extractInstaller(archivePath, target);
+        if (!got.ok) return got;
+    } else if (path.extname(archivePath).toLowerCase() === '.appimage') {
+        const got = extractAppImage(archivePath, target);
         if (!got.ok) return got;
     } else {
         const ex = findExtractor(archivePath);

@@ -937,7 +937,10 @@ function gogPlayTaskList(game) {
 
     return (info.playTasks || [])
         .map((t, index) => ({ t, index }))
-        .filter(({ t }) => t.type === 'FileTask' && t.path)
+        // GOG lists manuals and readmes as play tasks too (category "document"). They are not a
+        // way to start the game, and launched they go to Wine; the manual viewer has them.
+        .filter(({ t }) => t.type === 'FileTask' && t.path && t.category !== 'document'
+                           && !/\.(pdf|txt|html?|rtf|docx?)$/i.test(t.path))
         .map(({ t, index }) => ({
             index,
             // GOG leaves the primary task unnamed. It is "the game". The title beats
@@ -2192,6 +2195,14 @@ async function applyFalloutNewCaliforniaFix(installPath, prefix, proton) {
 // Applied only when a value is missing, so a launch normally costs one read of the prefix's
 // registry files. A HKLM\Software key is written to WOW6432Node too: GOG's installer is 32-bit,
 // so on Windows that is where it lands, and where a 32-bit launcher reads it.
+//
+// ⚠️ GOG's scripts are not written one way. Measured across 23 installed games: roots come as
+// HKEY_LOCAL_MACHINE or as HKLM (Diablo, Wolfenstein 3D, Daggerfall), types as string or String
+// (seven games), and binary values as base64 of a hex string. Reading only the long, lowercase
+// form skipped eleven of them whole, Diablo among them, whose game finds its own data through
+// Archives\DiabloCD and otherwise asks for the CD in an empty dialog.
+const REG_ROOTS = { HKLM: 'HKEY_LOCAL_MACHINE', HKEY_LOCAL_MACHINE: 'HKEY_LOCAL_MACHINE',
+                    HKCU: 'HKEY_CURRENT_USER', HKEY_CURRENT_USER: 'HKEY_CURRENT_USER' };
 function gogScriptRegistry(installPath, appId) {
     let script;
     try { script = JSON.parse(fs.readFileSync(resolvePathCaseInsensitive(path.join(installPath, `goggame-${appId}.script`)), 'utf8')); }
@@ -2203,10 +2214,20 @@ function gogScriptRegistry(installPath, appId) {
         if (i?.action !== 'setRegistry' || !i.arguments) continue;
         const langs = a.languages || ['*'];
         if (!langs.includes('*') && !langs.some(l => /^en/i.test(l))) continue;
-        const { root, subkey, valueName = '', valueData = '', valueType = 'string' } = i.arguments;
-        if (!/^HKEY_(LOCAL_MACHINE|CURRENT_USER)$/.test(root || '') || !subkey) continue;
-        const data = String(valueData).replace(/\{app\}/gi, winPath);
-        if (valueType !== 'string' && valueType !== 'dword') continue;
+        const args = i.arguments;
+        const root = REG_ROOTS[String(args.root || '').toUpperCase()];
+        const subkey = args.subkey;
+        if (!root || !subkey) continue;
+        const valueName = args.valueName || '';
+        // No name and no data: the action only makes sure the key exists.
+        const keyOnly = !valueName && (args.valueData === undefined || args.valueData === '');
+        const valueType = keyOnly ? 'key' : String(args.valueType || 'string').toLowerCase();
+        let data = String(args.valueData ?? '');
+        if (valueType === 'string') data = data.replace(/\{app\}/gi, winPath);
+        else if (valueType === 'binary') {
+            data = Buffer.from(data, 'base64').toString('latin1');
+            if (!/^(?:[0-9a-f]{2})*$/i.test(data)) continue;
+        } else if (valueType !== 'dword' && valueType !== 'key') continue;
         const keys = [subkey];
         if (root === 'HKEY_LOCAL_MACHINE' && /^software\\/i.test(subkey) && !/wow6432node/i.test(subkey)) {
             keys.push(subkey.replace(/^software\\/i, 'Software\\WOW6432Node\\'));
@@ -2220,7 +2241,11 @@ function regHas(prefix, v) {
     const file = path.join(prefix, 'pfx', v.root === 'HKEY_LOCAL_MACHINE' ? 'system.reg' : 'user.reg');
     let text = '';
     try { text = fs.readFileSync(file, 'utf8').toLowerCase(); } catch { return false; }
-    const head = `[${v.subkey.replace(/\\/g, '\\\\').toLowerCase()}]`;
+    const key = v.subkey.replace(/\\/g, '\\\\').toLowerCase();
+    // Wine writes a key with no values of its own only through its subkeys, so for an action
+    // that just makes sure a key exists, a subkey under it is proof enough.
+    if (v.valueType === 'key') return text.includes(`\n[${key}]`) || text.includes(`\n[${key}\\\\`);
+    const head = `[${key}]`;
     const at = text.indexOf(head);
     if (at < 0) return false;
     const end = text.indexOf('\n[', at + head.length);
@@ -2235,11 +2260,13 @@ async function applyGogScriptRegistry(game, installPath, prefix, proton) {
     const esc = s => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     let reg = 'Windows Registry Editor Version 5.00\r\n';
     for (const v of missing) {
+        reg += `\r\n[${v.root}\\${v.subkey}]\r\n`;
+        if (v.valueType === 'key') continue;
         const name = v.valueName ? `"${esc(v.valueName)}"` : '@';
-        const val = v.valueType === 'dword'
-            ? `dword:${(Number(v.data) >>> 0).toString(16).padStart(8, '0')}`
-            : `"${esc(v.data)}"`;
-        reg += `\r\n[${v.root}\\${v.subkey}]\r\n${name}=${val}\r\n`;
+        const val = v.valueType === 'dword' ? `dword:${(Number(v.data) >>> 0).toString(16).padStart(8, '0')}`
+                  : v.valueType === 'binary' ? `hex:${(v.data.match(/../g) || []).join(',')}`
+                  : `"${esc(v.data)}"`;
+        reg += `${name}=${val}\r\n`;
     }
     const regFile = path.join(os.tmpdir(), `gog_script_reg_${game.app_id}.reg`);
     fs.writeFileSync(regFile, reg, 'utf8');
