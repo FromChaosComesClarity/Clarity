@@ -32,7 +32,7 @@ const { spawnSync } = require('child_process');
 
 // Games launched through umu/Proton all arrive as steam_app_*; the rest are the native
 // engines the custom installers set up. Kept in step with omarchy.js's GAME_CLASS_RE.
-const GAME_CLASS_RE = '^(steam_app_.*|dosbox.*|scummvm|openbor|gzdoom|uzdoom|ironwail|vkquake|quake.*|raze|buildgdx|ecwolf|cannonball)$';
+const GAME_CLASS_RE = '^(steam_app_.*|dosbox.*|scummvm|openbor|gzdoom|uzdoom|ironwail|vkquake|quake.*|raze|buildgdx|ecwolf|cannonball|devilutionx)$';
 
 let _configDir = path.join(os.homedir(), 'GameManagerConfig');
 
