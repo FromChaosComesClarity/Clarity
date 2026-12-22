@@ -4159,59 +4159,80 @@ ipcMain.handle('install-crt-to-menu', () => {
 
 // Where a desktop shortcut goes is the host's business (see the platform backend).
 
-// Add a per-game launcher that opens the game straight through Clarity (via the
-// --game=<id> deeplink). targets = { menu, desktop }. Works on any XDG desktop (KDE/GNOME/…).
-ipcMain.handle('add-game-shortcut', (_, gameId, targets) => {
+// A game on the desktop, one click: the launcher goes to the desktop and the app menu together,
+// and the same click takes both away again. It opens the game through Clarity (the
+// --game=<id> deeplink), so it works on any XDG desktop, KDE included.
+const gameShortcutId = (id) => `clarity-game-${id}`;
+
+function gameShortcutStatus(gameId) {
+    const file = host.desktop.launcherFileName(gameShortcutId(gameId));
+    const menu = fs.existsSync(path.join(host.desktop.appsDir(), file));
+    const desktop = fs.existsSync(path.join(host.desktop.desktopDir(), file));
+    return { menu, desktop, any: menu || desktop };
+}
+
+function addGameShortcut(game) {
+    const suitePath = desktopDescriptor.suiteExecutable(baseDir, host.selfExecutable());
+    try { if (/\.AppImage$/i.test(suitePath)) fs.chmodSync(suitePath, '755'); } catch {}
+
+    // Icon: the game's own icon, then its cover, then its logo. A logo is usually a wide
+    // wordmark, the worst of the three at desktop-icon size. The Clarity icon if none exists.
+    const resolveImg = p => {
+        if (!p || !String(p).trim()) return '';
+        const abs = String(p).startsWith('/') ? String(p) : path.join(baseDir, String(p));
+        return fs.existsSync(abs) ? abs : '';
+    };
+    let iconPath = resolveImg(game.Icon) || resolveImg(game.CoverArt) || resolveImg(game.Logo);
+    if (!iconPath) {
+        try {
+            const iconsDir = path.join(baseDir, 'icons');
+            fs.mkdirSync(iconsDir, { recursive: true });
+            const f = path.join(iconsDir, 'Clarity.svg');
+            if (!fs.existsSync(f)) fs.writeFileSync(f, Buffer.from(Clarity_SVG_B64, 'base64'));
+            iconPath = f;
+        } catch {}
+    }
+
+    const entry = {
+        id: gameShortcutId(game.id),
+        name: String(game.Game || 'Game'),
+        comment: `Launch ${String(game.Game || 'Game')} via Clarity`,
+        // See the install-to-menu handler above for why selfSpawnArgs, not a bare array.
+        exec: suitePath, args: host.selfSpawnArgs([`--game=${game.id}`], path.join(__dirname, '..', '..')), icon: iconPath,
+        categories: ['Game'], wmClass: 'clarity',
+    };
+    const appsDir = host.desktop.appsDir();
+    host.desktop.writeLauncher(appsDir, entry);
+    host.desktop.refreshMenu(appsDir);
+    // KDE and GNOME both refuse to run a desktop launcher that is not executable and trusted;
+    // writeLauncher sets the bit, markTrusted the GNOME metadata.
+    host.desktop.markTrusted(host.desktop.writeLauncher(host.desktop.desktopDir(), entry));
+}
+
+function removeGameShortcut(gameId) {
+    const appsDir = host.desktop.appsDir();
+    host.desktop.removeLauncher(appsDir, gameShortcutId(gameId));
+    host.desktop.removeLauncher(host.desktop.desktopDir(), gameShortcutId(gameId));
+    host.desktop.refreshMenu(appsDir);
+}
+
+ipcMain.handle('game-shortcut-status', (_, gameId) => {
+    try { return gameShortcutStatus(gameId); } catch { return { menu: false, desktop: false, any: false }; }
+});
+
+// Either one present counts as "on the desktop", so the click removes what is there rather
+// than adding a second copy of the half that survived.
+ipcMain.handle('toggle-game-shortcut', (_, gameId) => {
     try {
         if (!db) return { ok: false, message: 'Library not ready.' };
         const game = db.prepare("SELECT id, Game, Icon, Logo, CoverArt FROM games WHERE id=?").get(gameId);
         if (!game) return { ok: false, message: 'Game not found.' };
-        targets = targets || {};
-        if (!targets.menu && !targets.desktop) return { ok: false, message: 'No location selected.' };
-
-        // The suite AppImage (or the exec path in dev).
-        const suitePath = desktopDescriptor.suiteExecutable(baseDir, host.selfExecutable());
-        try { if (/\.AppImage$/i.test(suitePath)) fs.chmodSync(suitePath, '755'); } catch {}
-
-        // Icon: prefer a squarish Icon/Logo, fall back to the cover, then the CN app icon.
-        const iconsDir = path.join(baseDir, 'icons');
-        const resolveImg = p => {
-            if (!p || !String(p).trim()) return '';
-            const abs = String(p).startsWith('/') ? String(p) : path.join(baseDir, String(p));
-            return fs.existsSync(abs) ? abs : '';
-        };
-        let iconPath = resolveImg(game.Icon) || resolveImg(game.Logo) || resolveImg(game.CoverArt);
-        if (!iconPath) {
-            try {
-                fs.mkdirSync(iconsDir, { recursive: true });
-                const f = path.join(iconsDir, 'Clarity.svg');
-                if (!fs.existsSync(f)) fs.writeFileSync(f, Buffer.from(Clarity_SVG_B64, 'base64'));
-                iconPath = f;
-            } catch {}
+        if (gameShortcutStatus(game.id).any) {
+            removeGameShortcut(game.id);
+            return { ok: true, added: false, name: game.Game };
         }
-
-        const entry = {
-            id: `clarity-game-${game.id}`,
-            name: String(game.Game || 'Game'),
-            comment: `Launch ${String(game.Game || 'Game')} via Clarity`,
-            // See the install-to-menu handler above for why selfSpawnArgs, not a bare array.
-            exec: suitePath, args: host.selfSpawnArgs([`--game=${game.id}`], path.join(__dirname, '..', '..')), icon: iconPath,
-            categories: ['Game'], wmClass: 'clarity',
-        };
-
-        const wrote = [];
-        if (targets.menu) {
-            const appsDir = host.desktop.appsDir();
-            host.desktop.writeLauncher(appsDir, entry);
-            host.desktop.refreshMenu(appsDir);
-            wrote.push('app menu');
-        }
-        if (targets.desktop) {
-            const p = host.desktop.writeLauncher(host.desktop.desktopDir(), entry);
-            host.desktop.markTrusted(p);
-            wrote.push('desktop');
-        }
-        return { ok: true, message: `Shortcut added to ${wrote.join(' + ')}.` };
+        addGameShortcut(game);
+        return { ok: true, added: true, name: game.Game };
     } catch (e) { return { ok: false, message: e.message }; }
 });
 

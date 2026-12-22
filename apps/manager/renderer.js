@@ -3085,25 +3085,82 @@ document.getElementById('modal-storage')?.addEventListener('click', e => {
 document.getElementById('btn-storage-installer')?.addEventListener('click', openStorageModal);
 document.getElementById('btn-storage-steam')?.addEventListener('click', () => window.api.openInstallUrl('steam://settings/storage'));
 
-// ── Add to Desktop, per-game launcher via the --game deeplink ────────────────
-function openShortcutDialog(game) {
-    const modal = document.getElementById('modal-shortcut');
-    if (!modal) return;
-    document.getElementById('shortcut-game-name').textContent = game.Game || 'this game';
-    modal.classList.add('active');
-    const close = () => modal.classList.remove('active');
-    const run = async (targets) => {
-        close();
-        const res = await window.api.addGameShortcut(game.id, targets);
-        showAlert(res && res.ok ? (res.message || 'Shortcut created.')
-                                : `Could not create the shortcut.${res && res.message ? '\n\n' + res.message : ''}`);
-    };
-    document.getElementById('btn-shortcut-both').onclick    = () => run({ menu: true,  desktop: true  });
-    document.getElementById('btn-shortcut-menu').onclick    = () => run({ menu: true,  desktop: false });
-    document.getElementById('btn-shortcut-desktop').onclick = () => run({ menu: false, desktop: true  });
-    document.getElementById('btn-shortcut-cancel').onclick  = close;
-    modal.onclick = (e) => { if (e.target === modal) close(); };
+// ── A game on the desktop, one click ─────────────────────────────────────────
+// The launcher goes to the desktop and the app menu together and opens the game through
+// Clarity; the same click takes both away. Reached from the gamepage button, a right-click on
+// any cover or list row, and Ctrl+D on a game in the palette.
+async function toggleGameShortcut(game) {
+    const res = await window.api.toggleGameShortcut(game.id);
+    if (!res || !res.ok) {
+        showAlert(`Could not change the desktop shortcut.${res && res.message ? '\n\n' + res.message : ''}`);
+        return null;
+    }
+    showToast(res.added ? `${res.name} is on your desktop and in the app menu.`
+                        : `${res.name} is off your desktop and out of the app menu.`);
+    if (currentGameId === game.id) _refreshShortcutBtn(game);
+    return res.added;
 }
+
+async function _refreshShortcutBtn(game) {
+    const btn = document.getElementById('btn-gamepage-shortcut');
+    if (!btn) return;
+    let st = null;
+    try { st = await window.api.gameShortcutStatus(game.id); } catch (e) {}
+    if (currentGameId !== game.id) return;   // the gamepage moved on while we were asking
+    const on = !!st?.any;
+    btn.classList.toggle('active', on);
+    btn.title = on ? 'Remove from Desktop' : 'Add to Desktop';
+}
+
+// A short note that goes away on its own, for a one-click action that needs no answer.
+let _toastTimer = null;
+function showToast(text) {
+    let el = document.getElementById('clarity-toast');
+    if (!el) {
+        el = document.createElement('div');
+        el.id = 'clarity-toast';
+        el.style.cssText = 'position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:40000;'
+            + 'background:var(--bg); color:var(--text_main); border:1px solid var(--accent);'
+            + 'padding:10px 18px; font-size:12px; box-shadow:0 10px 30px rgba(0,0,0,.5);'
+            + 'transition:opacity .2s; pointer-events:none;';
+        document.body.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.opacity = '1';
+    clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2600);
+}
+
+// Right-click on a cover or a list row. One entry today, so the menu says exactly what the
+// click will do for this game.
+function _closeCardMenu() { document.getElementById('card-menu')?.remove(); }
+document.addEventListener('contextmenu', async (e) => {
+    const el = e.target.closest('.gallery-item[data-id], #view-list tr[data-id]');
+    if (!el) return;
+    const game = allGames.find(g => String(g.id) === el.dataset.id);
+    if (!game) return;
+    e.preventDefault();
+    _closeCardMenu();
+    let st = null;
+    try { st = await window.api.gameShortcutStatus(game.id); } catch (err) {}
+    const menu = document.createElement('div');
+    menu.id = 'card-menu';
+    menu.style.cssText = 'position:fixed; z-index:40000; background:var(--bg); border:1px solid var(--border_solid);'
+        + 'box-shadow:0 10px 30px rgba(0,0,0,.5); padding:4px; min-width:190px;';
+    const item = document.createElement('button');
+    item.textContent = st?.any ? 'Remove from Desktop' : 'Add to Desktop';
+    item.style.cssText = 'display:block; width:100%; text-align:left; padding:8px 12px; font-size:12px;'
+        + 'background:transparent; border:none; color:var(--text_main); cursor:pointer;';
+    item.onmouseenter = () => { item.style.background = 'var(--bg_panel)'; };
+    item.onmouseleave = () => { item.style.background = 'transparent'; };
+    item.onclick = () => { _closeCardMenu(); toggleGameShortcut(game); };
+    menu.appendChild(item);
+    document.body.appendChild(menu);
+    menu.style.left = Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8) + 'px';
+    menu.style.top  = Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8) + 'px';
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('#card-menu')) _closeCardMenu(); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') _closeCardMenu(); });
 
 // ── Scan for Updates, GOG/Epic real check (+ optional in-CN update), Steam flag-only ──
 const _storeBadge = { gog: '#a55eea', epic: '#4b7bec', steam: '#2a9d8f' };
@@ -4529,6 +4586,12 @@ document.getElementById('palette-input')?.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown') { e.preventDefault(); _palMove(1); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); _palMove(-1); }
     else if (e.key === 'Enter')  { e.preventDefault(); _palRun(_palSel); }
+    else if ((e.ctrlKey || e.metaKey) && (e.key === 'd' || e.key === 'D')) {
+        // The highlighted game onto the desktop (or off it), without leaving the palette.
+        e.preventDefault();
+        const r = _palItems[_palSel];
+        if (r && r.kind === 'game') toggleGameShortcut(r.game);
+    }
     else if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
 });
 
@@ -6795,9 +6858,12 @@ function openGamepage(game) {
         });
     }
 
-    // Add to Desktop button, any game; creates a launcher that opens it through CN.
+    // Add to Desktop, one click; the same button takes it off again.
     const shortcutBtn = document.getElementById('btn-gamepage-shortcut');
-    if (shortcutBtn) shortcutBtn.onclick = (e) => { e.stopPropagation(); openShortcutDialog(game); };
+    if (shortcutBtn) {
+        shortcutBtn.onclick = (e) => { e.stopPropagation(); toggleGameShortcut(game); };
+        _refreshShortcutBtn(game);
+    }
 
     // Trailer button, always visible; plays local trailer or opens download flow
     trailerBtn.onclick = () => {
