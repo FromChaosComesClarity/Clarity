@@ -698,7 +698,7 @@ function openPlayTaskMenu(anchorBtn, game, tasks) {
 
         const name = document.createElement('div');
         name.className = 'pt-name';
-        name.textContent = t.name + (t.isDefault ? (t.isPrimary ? ', GOG default' : ', Clarity\u2019s default') : '');
+        name.textContent = t.name + (t.isPrimary ? ', GOG default' : '');
         const sub = document.createElement('div');
         sub.className = 'pt-path';
         sub.textContent = t.path;
@@ -721,12 +721,11 @@ function openPlayTaskMenu(anchorBtn, game, tasks) {
         const b = e.target.closest('.pt-item');
         if (!b) return;
         _closePlayTaskMenu();
-        // The default (GOG's primary, or a recipe's pick) is stored as no override at all, so a
-        // game left on it keeps following it if a later update moves what the default is.
-        // Anything else, GOG's primary included when a recipe chose another, is stored by path.
+        // GOG's own primary is stored as no override at all, so a game left on the default
+        // keeps following it if a later update moves what the default is.
         const picked = tasks.find(t => String(t.index) === b.dataset.index);
         if (!picked) return;
-        const res = picked.isDefault
+        const res = picked.isPrimary
             ? await window.api.setLaunchTarget(game.InstallerGameId, '', null)
             : await window.api.setLaunchTarget(game.InstallerGameId, picked.path, picked.index);
         if (!res || !res.ok) {
@@ -755,7 +754,7 @@ async function _refreshPlayTaskBtn(game) {
     btn.style.display = 'block';
     // Tinted only when the game is on something other than GOG's default, the button
     // says "this starts the usual way" or "this starts differently" without being opened.
-    btn.classList.toggle('active', !!active && !active.isDefault);
+    btn.classList.toggle('active', !!active && !active.isPrimary);
     btn.title = active ? `Starts: ${active.name}, click to change`
                        : `Choose which of the ${tasks.length} versions PLAY starts`;
     btn.onclick = (e) => { e.stopPropagation(); openPlayTaskMenu(btn, game, tasks); };
@@ -2886,7 +2885,7 @@ async function openCompatModal(installerGameId, title = '') {
     if ((res.tasks || []).length > 1) {
         tsel.innerHTML = '<option value="">Default executable</option>';
         res.tasks.forEach(tk => tsel.insertAdjacentHTML('beforeend',
-            `<option value="${escHtml(String(tk.index))}"${tk.isActive ? ' selected' : ''}>${escHtml(tk.name + (tk.isDefault ? ' (default)' : ''))}</option>`));
+            `<option value="${escHtml(String(tk.index))}"${tk.isActive ? ' selected' : ''}>${escHtml(tk.name + (tk.isPrimary ? ' (default)' : ''))}</option>`));
         trow.style.display = 'flex';
     } else {
         trow.style.display = 'none';

@@ -548,7 +548,11 @@ function ensureInstallerEngine(createIfMissing = false) {
         onLaunchProgress: (info) => broadcast('game-launch-progress', info),
         onGameSession: (active) => onGameSession(active),
     });
-    if (created) installerEngine.ensureSchema(_installerEngineDb);   // fresh db → create tables (no-op otherwise)
+    // Every open, not only a fresh one. The column migrations live here too, and a library made
+    // before a column was added never got it: launch_task_index was missing from existing
+    // libraries, so saving a choice in the "what starts" picker failed with "no such column".
+    // Every statement is guarded, so on an up-to-date db this changes nothing.
+    installerEngine.ensureSchema(_installerEngineDb);
     return true;
 }
 

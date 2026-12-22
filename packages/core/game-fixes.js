@@ -108,17 +108,23 @@ const FIXES = [
     {
         id: 'diablo',
         title: 'Diablo + Hellfire (GOG)',
-        symptom: 'Nothing seems to open; or the launcher fills the screen with its own background tiled, or an empty box appears.',
+        // The launcher starts dx/Diablo.exe or hellfire/hellfire.exe as child processes, which
+        // inherit its environment, so the launcher has to carry the fix too.
+        exe: ['diablolauncher.exe', 'diablo.exe', 'hellfire.exe'],
+        symptom: 'An empty box asking nothing; or a black screen with a white rectangle in the corner.',
         why:
             "Two faults. The game finds its own data through two registry values GOG's installer "
             + "writes, Archives\\DiabloInstall and DiabloCD; without them it looks for the CD and says so "
             + "in a box whose text never draws. GOG's script writes them as HKLM and HKCU, which Clarity's "
-            + "reading of install scripts used to skip. Then Play started GOG's launcher, a small fixed "
-            + "menu that adds a click and, under a compositor that fullscreens games, is stretched over "
-            + "the screen with its background tiled.",
-        env: {},
+            + "reading of install scripts used to skip. Then the DX build and Hellfire ship GOG's own "
+            + "ddraw.dll, a DirectDraw-to-Direct3D wrapper, and under Wine it draws one white rectangle "
+            + "on black. Wine's own ddraw runs both. Measured on this machine, same prefix and Proton: "
+            + "with the shipped wrapper, the white rectangle; with Wine's, the Blizzard North intro and "
+            + "Hellfire's.",
+        wrapperExceptions: ['ddraw.dll'],
+        env: { WINEDLLOVERRIDES: 'ddraw=b' },
         settings: [],
-        handledBy: "GOG's registry values, and Play starting the game rather than the launcher (the launcher and Hellfire stay in the picker)",
+        handledBy: "GOG's registry values, and Wine's own DirectDraw instead of the shipped wrapper",
     },
     {
         id: 'roadrash',
@@ -318,7 +324,7 @@ function listFixes() {
 function fixFor(resolvedExe) {
     if (!resolvedExe) return null;
     const exeName = path.basename(resolvedExe).toLowerCase();
-    return FIXES.find(f => f.exe && exeName === f.exe) || null;
+    return FIXES.find(f => f.exe && [].concat(f.exe).includes(exeName)) || null;
 }
 
 // Variables to merge into the launch environment. Empty for a game with no fix, which is

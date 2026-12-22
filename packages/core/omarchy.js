@@ -181,6 +181,18 @@ const GAME_WINDOW_MODES = {
 
 const GAME_WINDOW_MODE_DEFAULT = 'fullscreen';
 
+// A game's own launcher is a small fixed-size window: a menu to pick a version, a video settings
+// dialog. Fullscreened with the game it is stretched over the screen with its background tiled
+// and the menu a thumbnail in one corner, which reads as "nothing opened" (GOG's Diablo
+// launcher did exactly that). umu gives it the same class as the game, so it is told apart by
+// title, and floated at its own size. Applied after the mode rule, because the later rule wins:
+// measured, `fullscreen = false` here overrides the fullscreen rule for that window only.
+const LAUNCHER_TITLE_RE = '^(.*(Launcher|Setup|Configuration|Configurator).*)$';
+const LAUNCHER_RULE = {
+    lua: `o.window({ class = "${GAME_CLASS_RE}", title = "${LAUNCHER_TITLE_RE}" }, { fullscreen = false, float = true, center = true })`,
+    keyword: ['float', `class:${GAME_CLASS_RE},title:${LAUNCHER_TITLE_RE}`],
+};
+
 /*
  * Drop every window rule added at runtime, by re-reading the user's own Hyprland config.
  *
@@ -208,7 +220,7 @@ function applyWindowRules({ gameWindowMode = GAME_WINDOW_MODE_DEFAULT } = {}) {
     const modeRule = Object.prototype.hasOwnProperty.call(GAME_WINDOW_MODES, gameWindowMode)
         ? GAME_WINDOW_MODES[gameWindowMode]
         : GAME_WINDOW_MODES[GAME_WINDOW_MODE_DEFAULT];
-    const rules = modeRule ? [...WINDOW_RULES, modeRule] : WINDOW_RULES;
+    const rules = [...WINDOW_RULES, ...(modeRule ? [modeRule] : []), LAUNCHER_RULE];
     let applied = 0;
     for (const r of rules) {
         let out = hyprctl(['eval', r.lua]);
