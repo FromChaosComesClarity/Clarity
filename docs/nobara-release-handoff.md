@@ -108,6 +108,9 @@ them well".
 
 ## After 1.33.0 (for the next release)
 
+**Superseded by `docs/release-1.33.1-handoff.md`**, which has the full list, what was verified, and
+the release steps for 1.33.1. The notes below are kept as they were written.
+
 Found on Nobara after 1.33.0 shipped, commit 'OpenGL by default for Windows games on a GPU below
 Vulkan 1.3' on `nobara`, not yet in main:
 
