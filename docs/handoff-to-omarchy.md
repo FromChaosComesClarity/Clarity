@@ -35,6 +35,25 @@ Not verified on Omarchy. It is a registry write gated on nothing but a GOG game 
 same path 1.33.1 already uses, so the check there is the Diablo launcher's buttons, and one other
 GOG game still starting.
 
+## Diablo's menus are white: not fixed
+
+Jose found that DIABLO from the launcher plays the Blizzard intro and then shows a white window, and
+closing it opens another. Both machines had only ever checked as far as the intro. Measured on
+Nobara, with the game's own sound working throughout:
+
+- Videos (Blizzard logo, Tristram intro) play; every DiabloUI screen, starting with the title, is
+  pure white.
+- Still white with: Wine's ddraw on OpenGL (the recipe), Wine's software renderer
+  (`HKCU\Software\Wine\Direct3D` `renderer=gdi`), a 640x480 Wine desktop, and **cnc-ddraw 7.1.0.0**
+  (MIT, FunkyFr3sh) beside the DX build, confirmed loaded as native by `+loaddll`, with its OpenGL
+  renderer and with its GDI renderer.
+- So it is not the DirectDraw implementation. Not yet looked at: whether the DX build reads its UI
+  art (the menus come from the MPQs through Storm/DiabloUI, the videos through Smacker).
+
+Everything tried was undone: GOG's `dx/ddraw.dll` restored (same hash), cnc-ddraw's files removed,
+the registry experiments reverted. Jose plays Diablo through DevilutionX, which works on both
+machines, and Belzebub.
+
 ## Diablo (Classic): still open
 
 The launcher now starts it, but the original 1996 executable then asks for the Diablo CD. Tried on
