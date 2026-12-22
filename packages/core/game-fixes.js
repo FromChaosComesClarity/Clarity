@@ -120,11 +120,16 @@ const FIXES = [
             + "ddraw.dll, a DirectDraw-to-Direct3D wrapper, and under Wine it draws one white rectangle "
             + "on black. Wine's own ddraw runs both. Measured on this machine, same prefix and Proton: "
             + "with the shipped wrapper, the white rectangle; with Wine's, the Blizzard North intro and "
-            + "Hellfire's.",
+            + "Hellfire's. GOG's launcher also needs the folder Galaxy records for every game, or none "
+            + "of its buttons start anything. What no fix reaches: the game's own menus. Wine draws "
+            + "them white, or black on older Wine, a long-standing Wine fault (bug 59782) that no "
+            + "renderer or DirectDraw replacement changes. They still work blind, and the game plays "
+            + "once past them, but DevilutionX, in Fan Games & Source Ports, runs this same copy with "
+            + "menus you can see.",
         wrapperExceptions: ['ddraw.dll'],
         env: { WINEDLLOVERRIDES: 'ddraw=b' },
         settings: [],
-        handledBy: "GOG's registry values, and Wine's own DirectDraw instead of the shipped wrapper",
+        handledBy: "GOG's registry values and Galaxy's, and Wine's own DirectDraw; the menus stay blank under Wine",
     },
     {
         id: 'roadrash',
