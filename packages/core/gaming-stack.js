@@ -423,18 +423,26 @@ function gradeVulkan(out) {
     const enough = best.major > DXVK_VULKAN[0] || (best.major === DXVK_VULKAN[0] && best.minor >= DXVK_VULKAN[1]);
     return { level: enough ? 'ok' : 'old', name: best.name, version: `${best.major}.${best.minor}` };
 }
+// Without a display to talk to, vulkaninfo skips its window-surface test and still lists every
+// device. With one it can fail outright, as it does when X refuses the connection, and a GPU
+// report must not depend on that.
+function vulkanEnv() {
+    const env = { ...process.env };
+    delete env.DISPLAY; delete env.WAYLAND_DISPLAY;
+    return env;
+}
 function vulkanStatus() {
     const bin = which('vulkaninfo');
     if (!bin) return Promise.resolve(gradeVulkan(''));
     return new Promise(resolve => {
-        execFile(bin, ['--summary'], { timeout: 8000, maxBuffer: 1024 * 1024 }, (_err, out) => resolve(gradeVulkan(out)));
+        execFile(bin, ['--summary'], { timeout: 8000, maxBuffer: 1024 * 1024, env: vulkanEnv() }, (_err, out) => resolve(gradeVulkan(out)));
     });
 }
 // The same answer for a failure path that cannot wait on a promise.
 function vulkanStatusSync() {
     const bin = which('vulkaninfo');
     if (!bin) return gradeVulkan('');
-    try { return gradeVulkan(spawnSync(bin, ['--summary'], { encoding: 'utf8', timeout: 4000 }).stdout); }
+    try { return gradeVulkan(spawnSync(bin, ['--summary'], { encoding: 'utf8', timeout: 4000, env: vulkanEnv() }).stdout); }
     catch { return gradeVulkan(''); }
 }
 

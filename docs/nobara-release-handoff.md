@@ -105,3 +105,38 @@ them well".
   the version number once released.
 - On the Nobara machine, builds deploy to `~/Apps/Clarity` (`scripts/deploy-appimage.mjs`). The
   Omarchy machine's own folders still come later in that list, so nothing changes there.
+
+## After 1.33.0 (for the next release)
+
+**Superseded by `docs/release-1.33.1-handoff.md`**, which has the full list, what was verified, and
+the release steps for 1.33.1. The notes below are kept as they were written.
+
+Found on Nobara after 1.33.0 shipped, commit 'OpenGL by default for Windows games on a GPU below
+Vulkan 1.3' on `nobara`, not yet in main:
+
+**OpenGL by default on such a GPU.** Windows games Clarity launches use OpenGL automatically
+   there, and the Gaming Setup card can set it for every Windows Steam game in one click. Found
+   with Fallout 1 and 2 (GOG and Steam), whose high-resolution patch uses Direct3D 7/9 and died
+   after the "Play / Setup" launcher. Verified: GOG Fallout keeps running with OpenGL and dies
+   without it.
+
+   It also fixes a bug: `vulkaninfo` failed outright when X refused its connection, so the GPU
+   report said "unknown" and the OpenGL offer and default never fired. It now runs with no
+   display. Suggested as 1.33.1.
+
+**Native Steam games that cannot open a window.** Forsaken Remastered (native Linux) quit with
+`Couldn't find matching GLX visual`: the old SDL in Steam's "Linux Runtime 1.0" container cannot set
+up GLX on this machine. `SDL_VIDEO_X11_FORCE_EGL=1` fixes it (verified: the intro plays). Clarity
+now finds SDL's message in Steam's console log and offers that variable in the game's launch
+options, sharing the line with MangoHud and OpenGL.
+
+**OpenMW on an older GPU.** GOG's high-end OpenMW preset froze it on the HD 4600. On a GPU below
+Vulkan 1.3 Clarity now turns shadows, distant terrain, groundcover, lights and forced shaders down
+when it first copies GOG's settings in; a settings file that already exists is left alone.
+
+**GOG registry values, and Fallout 3.** Clarity now applies the registry values a GOG install
+script would write (never the script itself) before launch when they are missing; Fallout 3's
+launcher needed one. Fallout 3 also gets a recipe on Intel graphics: Wine reports an NVIDIA card,
+or the game quits before its intro. Verified on the HD 4600: launcher shows Play, Bethesda intro
+plays. The "OpenGL for my Windows Steam games" button no longer touches Steam's own tools (Proton,
+runtimes), and takes back what it wrote to them.

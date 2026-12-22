@@ -781,6 +781,12 @@ function diagnose(log, protonPath) {
     //     The claim is now checked against the host's own Vulkan drivers first; when Vulkan is
     //     present we fall through to the log tail rather than inventing a cause, which is this
     //     function's stated rule everywhere else.
+    // D7VK and D8VK, Proton's Vulkan layers for Direct3D 7 and 8, load and unload in silence.
+    if (!hasVulkan() && /UNLOADING D[78]VK/i.test(t))
+        return { code: 'NO_VULKAN', message:
+            'The game\'s Direct3D layer could not start on this graphics chip, which is too old for the Vulkan ' +
+            'version it needs. Setting PROTON_USE_WINED3D=1 for this game switches to OpenGL, which usually works.' };
+
     if (!hasVulkan() && /fsync: up and running/i.test(t) && !/vulkan|dxvk|d3d11|opengl|wined3d/i.test(t))
         return { code: 'NO_VULKAN', message:
             'The game started and closed immediately with no graphics output. The usual cause is a ' +
@@ -874,8 +880,25 @@ function inUse(runtimePath) { return !!(runtimePath || findUmu()); }
 function canRun(runtimePath) { return !!(runtimePath || findWineCached()); }
 
 // Compat env vars, mirrors Heroic's launcher.ts logic exactly
+// On a GPU below Vulkan 1.3 every Vulkan path Proton has for Direct3D fails: DXVK for 9 to 11,
+// and the D7VK/D8VK layers newer Protons also use for 7 and 8. Fallout's high-resolution patch
+// died on an Intel HD 4600 with D7VK loading and unloading, and ran once PROTON_USE_WINED3D=1
+// sent it through OpenGL. So on such a GPU OpenGL is the default, not a fix to discover game by
+// game. A game whose own variables set PROTON_USE_WINED3D, to anything, is left as it says.
+let _gpuLimited = null;
+function gpuLimited() {
+    if (_gpuLimited === null) {
+        try { _gpuLimited = ['old', 'none'].includes(require('../gaming-stack.js').vulkanStatusSync().level); }
+        catch { _gpuLimited = false; }
+    }
+    return _gpuLimited;
+}
+
 function compatEnv(game, runtimePath) {
     const env = {};
+    if (inUse(runtimePath) && gpuLimited() && !/^\s*PROTON_USE_WINED3D\s*=/m.test(game.custom_env || '')) {
+        env.PROTON_USE_WINED3D = '1';
+    }
     if (inUse(runtimePath)) {
         if (!game.use_esync)     env.PROTON_NO_ESYNC = '1';
         if (!game.use_fsync)     env.PROTON_NO_FSYNC = '1';
@@ -1237,7 +1260,7 @@ const runtime = {
     resolve: resolveRuntime,
     isRuntimeDir: isProtonDir,
     inUse, canRun, assertAvailable,
-    compatEnv, buildLaunch, buildRedistLaunch, wrapScaled, regeditCommand, winebootCommand,
+    compatEnv, gpuLimited, buildLaunch, buildRedistLaunch, wrapScaled, regeditCommand, winebootCommand,
     toWindowsPath, diagnose, unavailableError,
     findAntiCheatRuntime,
     startupSteps: () => STARTUP_STEPS,

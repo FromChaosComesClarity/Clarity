@@ -81,4 +81,32 @@ function failures(steamappsDirs, { since = 0, appids = null } = {}) {
     return found;
 }
 
-module.exports = { SIGNATURE, failures };
+// ── Native games whose window could not open ────────────────────────────────
+// Steam writes a game's stderr into its own console log, after the lines that name the game:
+//
+//     [..] Setting breakpad minidump AppID = 668980
+//     [..] kexPlatformApp::InitVideo: Failed to create window (Couldn't find matching GLX visual)
+//
+// "Couldn't find matching GLX visual" is SDL's own message, so any SDL game that hits it says
+// the same words. The game is the last one Steam named before the line.
+const GLX_SIGNATURE = /Couldn't find matching GLX visual/;
+
+function glxFailures(steamRoots, { since = 0 } = {}) {
+    const found = new Map();
+    for (const root of steamRoots || []) {
+        let text = '';
+        try { text = fs.readFileSync(path.join(root, 'logs', 'console-linux.txt'), 'utf8'); } catch { continue; }
+        let appid = '';
+        for (const line of text.split('\n')) {
+            const id = line.match(/(?:AppID = |gameID |appID )(\d+)/)?.[1];
+            if (id && id !== '0') appid = id;
+            if (!appid || !GLX_SIGNATURE.test(line)) continue;
+            const ts = Date.parse((line.match(/^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\]/) || [])[1] || '');
+            if (Number.isFinite(ts) && ts < since) continue;
+            found.set(appid, { appid, name: manifestName(path.join(root, 'steamapps'), appid), line: line.trim(), at: ts || 0 });
+        }
+    }
+    return [...found.values()];
+}
+
+module.exports = { SIGNATURE, GLX_SIGNATURE, failures, glxFailures };

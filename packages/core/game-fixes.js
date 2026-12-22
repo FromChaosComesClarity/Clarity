@@ -92,6 +92,20 @@ const FIXES = [
         settings: [],
     },
     {
+        id: 'fallout3',
+        title: 'Fallout 3 (GOG), on Intel graphics',
+        symptom: 'The launcher says Fallout 3 is not installed; past that, the game closes before its intro.',
+        why:
+            "Two faults. GOG's installer records the install folder under Bethesda Softworks\\Fallout3, "
+            + "and the launcher refuses to start without it; downloads that skip the installer never "
+            + "write it (Clarity now applies the registry half of every GOG install script). Then the "
+            + "game itself quits silently on an Intel graphics chip, a long-standing fault in its GPU "
+            + "detection, and runs once Wine reports another vendor's card. Found on an HD 4600.",
+        env: {},
+        settings: [],
+        handledBy: "the launcher's registry value, and a non-Intel GPU reported to the game on Intel hosts",
+    },
+    {
         id: 'roadrash',
         title: 'Road Rash (1996, PC)',
         exe: 'roadrash.exe',

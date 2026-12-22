@@ -273,6 +273,30 @@ be Omarchy's at all, and now answer everywhere. The code is `packages/core/gamin
   line as `PROTON_USE_WINED3D=1 mangohud %command%`, whichever was added first. Verified on Star
   Racer (Unity 6): runs, with the overlay, at its own 640x360. Four more games in the same library
   had the same crash: SIGNALIS, Wizordum, New Star GP, Old School Rally.
+- **OpenGL is the default there, not a per-game fix** (after 1.33.0, not in that release). Every Vulkan path Proton has for Direct3D
+  fails below 1.3, the D7VK/D8VK layers for Direct3D 7 and 8 included: Fallout 1 and 2 (their
+  high-resolution patch) died after the launcher and ran with `PROTON_USE_WINED3D=1`. Games Clarity
+  launches get it automatically unless their own variables set it; the Gaming Setup card offers it
+  for every Windows Steam game at once, since only Unity games are detected one by one.
+  ⚠️ `vulkaninfo` fails outright when X refuses its connection, so it is run with no display.
+- **Native Steam games that cannot open a window** (after 1.33.0). Steam runs native Linux games
+  in "Steam Linux Runtime 1.0", whose old SDL found no matching GLX visual on the Nobara machine
+  (Intel HD 4600, Mesa 26): Forsaken Remastered quit with `Couldn't find matching GLX visual`, and
+  ran with `SDL_VIDEO_X11_FORCE_EGL=1`. The same binary outside the container ran without it. Clarity
+  reads SDL's message from Steam's `logs/console-linux.txt` and offers the variable in the game's
+  launch options, beside MangoHud and OpenGL (all 144 add/remove orders give the file back).
+- **OpenMW's preset fits the GPU** (after 1.33.0). GOG's OpenMW ships a high-end `settings.cfg`
+  (shadows everywhere, distant terrain, groundcover, 64 lights, forced shaders). On the HD 4600 it
+  stuttered in the first cell until OpenMW's watchdog reported it frozen. On a GPU below Vulkan 1.3
+  Clarity now turns those down as it copies the file in, and never edits one already there. With
+  them down, the same new game ran 50 seconds in that cell without freezing; frame rate not measured.
+- **GOG registry values, for every game** (after 1.33.0). Clarity never runs a GOG install
+  script, but now applies its `setRegistry` actions before launch when they are missing (HKLM
+  Software keys also under WOW6432Node). Fallout 3's launcher said "does not appear to be
+  installed" without `Installed Path`. Fallout 3 then quit silently on Intel graphics until Wine
+  reported an NVIDIA card (`HKCU\Software\Wine\Direct3D`), now a recipe on Intel hosts.
+- **Road Rash 30th Anniversary's videos are MP4**, which Valve's Proton 9 shows as colour bars and
+  GE-Proton plays. That is a Steam compatibility-tool choice, not something Clarity sets.
 - **The tuning report (§8)** and **the performance power profile while playing (§9)**, the latter
   wherever `powerprofilesctl` answers.
 - **Clarity wears the Plasma colour scheme**, accent included, live, in the Manager and Couch. Same

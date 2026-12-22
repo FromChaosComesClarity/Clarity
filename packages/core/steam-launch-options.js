@@ -239,19 +239,34 @@ function withoutOverlay(line) {
 
 function mentionsMangoHud(line) { return /mangohud/i.test(String(line || '')); }
 
-const OPENGL = 'PROTON_USE_WINED3D=1';
-function withOpenGL(line) {
-    const cur = String(line || '').trim();
-    if (!cur) return `${OPENGL} %command%`;
-    if (cur.includes('%command%')) return `${OPENGL} ${cur}`;
-    return `${OPENGL} %command% ${cur}`;
+// A variable set in front of the whole line. Both features below are this shape.
+function prefixVar(v) {
+    return {
+        add: (line) => {
+            const cur = String(line || '').trim();
+            if (!cur) return `${v} %command%`;
+            if (cur.includes('%command%')) return `${v} ${cur}`;
+            return `${v} %command% ${cur}`;
+        },
+        strip: (line) => String(line || '').replace(`${v} `, ''),
+    };
 }
-function withoutOpenGL(line) { return String(line || '').replace(`${OPENGL} `, ''); }
+
+const OPENGL = 'PROTON_USE_WINED3D=1';
+const { add: withOpenGL, strip: withoutOpenGL } = prefixVar(OPENGL);
+
+// SDL on X11 through EGL rather than GLX. The old SDL in Steam's "Linux Runtime 1.0" container
+// finds no matching GLX visual on some hosts (Forsaken Remastered on an Intel HD 4600, Mesa 26),
+// and the native game never opens a window; through EGL the same game runs.
+const EGL = 'SDL_VIDEO_X11_FORCE_EGL=1';
+const egl = prefixVar(EGL);
 
 const FEATURES = {
     mangohud: { recordKey: RECORD_KEY, token: OURS, add: withOverlay, strip: withoutOverlay, mentions: mentionsMangoHud },
     opengl: { recordKey: 'opengl_steam', token: `${OPENGL} `, add: withOpenGL, strip: withoutOpenGL,
               mentions: l => /PROTON_USE_WINED3D/i.test(String(l || '')) },
+    egl: { recordKey: 'egl_steam', token: `${EGL} `, add: egl.add, strip: egl.strip,
+           mentions: l => /SDL_VIDEO_X11_FORCE_EGL|SDL_VIDEODRIVER/i.test(String(l || '')) },
 };
 
 // ── Bringing the file in line with what the library wants ────────────────────
@@ -353,7 +368,7 @@ function sync(db, wanted, { file = localConfigPath(), running = steamRunning(), 
 }
 
 module.exports = {
-    RECORD_KEY, OURS, OPENGL, FEATURES,
+    RECORD_KEY, OURS, OPENGL, EGL, FEATURES,
     localConfigPath, steamRunning, parse, getLaunchOptions, setLaunchOptions,
     withOverlay, withoutOverlay, withOpenGL, withoutOpenGL, mentionsMangoHud, readRecord, sync,
 };
