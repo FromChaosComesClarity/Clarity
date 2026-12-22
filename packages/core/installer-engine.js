@@ -935,9 +935,12 @@ function gogPlayTaskList(game) {
     let info;
     try { info = JSON.parse(fs.readFileSync(infoFile, 'utf8')); } catch { return []; }
 
-    return (info.playTasks || [])
+    const list = (info.playTasks || [])
         .map((t, index) => ({ t, index }))
-        .filter(({ t }) => t.type === 'FileTask' && t.path)
+        // GOG lists manuals and readmes as play tasks too (category "document"). They are not a
+        // way to start the game, and launched they go to Wine; the manual viewer has them.
+        .filter(({ t }) => t.type === 'FileTask' && t.path && t.category !== 'document'
+                           && !/\.(pdf|txt|html?|rtf|docx?)$/i.test(t.path))
         .map(({ t, index }) => ({
             index,
             // GOG leaves the primary task unnamed. It is "the game". The title beats
@@ -948,11 +951,35 @@ function gogPlayTaskList(game) {
             workingDir: (t.workingDir || '').replace(/\\/g, '/'),
             isPrimary: !!t.isPrimary,
         }));
+    // What Play starts while the player has chosen nothing: a recipe's pick where one names a
+    // task this release really has, GOG's primary otherwise. "No choice" is stored as an empty
+    // launch_target, so it must mean this task, or the primary could never be chosen on purpose.
+    const pick = GOG_DEFAULT_TASK[String(game.app_id)];
+    const def = (pick && list.find(t => t.path.toLowerCase() === pick)) || list.find(t => t.isPrimary);
+    return list.map(t => ({ ...t, isDefault: t === def }));
 }
+
+/*
+ * Releases whose primary task is a launcher that gets in the way, mapped to the game it starts.
+ *
+ * Diablo + Hellfire: GOG's primary is DiabloLauncher.exe, a fixed 530x350 menu. It adds a click
+ * to every start, and under a compositor that fullscreens games (Omarchy) it is stretched over
+ * the whole screen with its background tiled and the menu a thumbnail in a corner, which reads
+ * as "nothing opened". Play starts dx/Diablo.exe, the build the launcher's first entry runs;
+ * the launcher, Hellfire and the rest stay in the picker.
+ */
+const GOG_DEFAULT_TASK = {
+    '1412601690': 'dx/diablo.exe',
+};
+const isGogDiablo = (game) => (game?.store || '').toLowerCase() === 'gog' && String(game?.app_id) === '1412601690';
 
 // The task launchGame will actually run, by one rule both it and the pickers follow.
 function activeGogPlayTask(game, tasks) {
     if (!tasks.length) return null;
+    if (!game.launch_target) {
+        const def = tasks.find(t => t.isDefault);
+        if (def && !def.isPrimary) return def;   // a recipe's pick; otherwise as GOG and the install say
+    }
     const rel = String(game.launch_target || game.executable || '').replace(/\\/g, '/');
     if (!rel) return tasks.find(t => t.isPrimary) || null;
     const byIndex = tasks.find(t => t.index === game.launch_task_index && t.path === rel);
@@ -997,22 +1024,26 @@ async function launchGame(gameId, opts = {}) {
     fs.mkdirSync(prefix, { recursive: true });
 
     const installPath = expandTilde(game.install_path || '');
-    // launch_target overrides the stored executable (e.g. alternate exe from playTasks)
-    // resolvePathCaseInsensitive handles GOG manifests declaring wrong casing (e.g. DOOM3.exe → Doom3.exe)
-    const resolvedExe = resolvePathCaseInsensitive((() => {
-        if (game.custom_exe) return expandTilde(game.custom_exe);
-        if (!installPath) return '';
-        // opts.executable is a one-off override chosen at the moment of pressing Play,
-        // which engine to run a game on, when its folder holds more than one.
-        const rel = opts.executable || game.launch_target || game.executable;
-        return rel ? path.join(installPath, ...rel.replace(/\\/g, '/').split('/')) : '';
-    })());
 
     // The active playTask from goggame-*.info (GOG only), it carries both the launch
     // arguments and the working directory the game expects to be started from. Resolved
     // through the same helper the pickers use, so what the gamepage says will start is
     // exactly what starts, mission packs included.
     const gogTask = activeGogPlayTask(game, gogPlayTaskList(game));
+
+    // launch_target overrides the stored executable (e.g. alternate exe from playTasks)
+    // resolvePathCaseInsensitive handles GOG manifests declaring wrong casing (e.g. DOOM3.exe → Doom3.exe)
+    const resolvedExe = resolvePathCaseInsensitive((() => {
+        if (game.custom_exe) return expandTilde(game.custom_exe);
+        if (!installPath) return '';
+        // opts.executable is a one-off override chosen at the moment of pressing Play,
+        // which engine to run a game on, when its folder holds more than one. A recipe's
+        // default task (GOG_DEFAULT_TASK) stands in for the stored executable until the
+        // player picks something.
+        const recipeTask = !game.launch_target && gogTask?.isDefault && !gogTask.isPrimary ? gogTask.path : '';
+        const rel = opts.executable || game.launch_target || recipeTask || game.executable;
+        return rel ? path.join(installPath, ...rel.replace(/\\/g, '/').split('/')) : '';
+    })());
 
     // Put back the config files GOG's installer would have copied out of gog-support/.
     // Early, because everything below, the arguments, the working directory, the DOSBox
@@ -2192,6 +2223,14 @@ async function applyFalloutNewCaliforniaFix(installPath, prefix, proton) {
 // Applied only when a value is missing, so a launch normally costs one read of the prefix's
 // registry files. A HKLM\Software key is written to WOW6432Node too: GOG's installer is 32-bit,
 // so on Windows that is where it lands, and where a 32-bit launcher reads it.
+//
+// ⚠️ GOG's scripts are not written one way. Measured across 23 installed games: roots come as
+// HKEY_LOCAL_MACHINE or as HKLM (Diablo, Wolfenstein 3D, Daggerfall), types as string or String
+// (seven games), and binary values as base64 of a hex string. Reading only the long, lowercase
+// form skipped eleven of them whole, Diablo among them, whose game finds its own data through
+// Archives\DiabloCD and otherwise asks for the CD in an empty dialog.
+const REG_ROOTS = { HKLM: 'HKEY_LOCAL_MACHINE', HKEY_LOCAL_MACHINE: 'HKEY_LOCAL_MACHINE',
+                    HKCU: 'HKEY_CURRENT_USER', HKEY_CURRENT_USER: 'HKEY_CURRENT_USER' };
 function gogScriptRegistry(installPath, appId) {
     let script;
     try { script = JSON.parse(fs.readFileSync(resolvePathCaseInsensitive(path.join(installPath, `goggame-${appId}.script`)), 'utf8')); }
@@ -2203,10 +2242,20 @@ function gogScriptRegistry(installPath, appId) {
         if (i?.action !== 'setRegistry' || !i.arguments) continue;
         const langs = a.languages || ['*'];
         if (!langs.includes('*') && !langs.some(l => /^en/i.test(l))) continue;
-        const { root, subkey, valueName = '', valueData = '', valueType = 'string' } = i.arguments;
-        if (!/^HKEY_(LOCAL_MACHINE|CURRENT_USER)$/.test(root || '') || !subkey) continue;
-        const data = String(valueData).replace(/\{app\}/gi, winPath);
-        if (valueType !== 'string' && valueType !== 'dword') continue;
+        const args = i.arguments;
+        const root = REG_ROOTS[String(args.root || '').toUpperCase()];
+        const subkey = args.subkey;
+        if (!root || !subkey) continue;
+        const valueName = args.valueName || '';
+        // No name and no data: the action only makes sure the key exists.
+        const keyOnly = !valueName && (args.valueData === undefined || args.valueData === '');
+        const valueType = keyOnly ? 'key' : String(args.valueType || 'string').toLowerCase();
+        let data = String(args.valueData ?? '');
+        if (valueType === 'string') data = data.replace(/\{app\}/gi, winPath);
+        else if (valueType === 'binary') {
+            data = Buffer.from(data, 'base64').toString('latin1');
+            if (!/^(?:[0-9a-f]{2})*$/i.test(data)) continue;
+        } else if (valueType !== 'dword' && valueType !== 'key') continue;
         const keys = [subkey];
         if (root === 'HKEY_LOCAL_MACHINE' && /^software\\/i.test(subkey) && !/wow6432node/i.test(subkey)) {
             keys.push(subkey.replace(/^software\\/i, 'Software\\WOW6432Node\\'));
@@ -2224,6 +2273,7 @@ function regHas(prefix, v) {
     const at = text.indexOf(head);
     if (at < 0) return false;
     const end = text.indexOf('\n[', at + head.length);
+    if (v.valueType === 'key') return true;
     const block = text.slice(at, end < 0 ? undefined : end);
     return block.includes(v.valueName ? `"${v.valueName.toLowerCase()}"=` : '@=');
 }
@@ -2235,11 +2285,13 @@ async function applyGogScriptRegistry(game, installPath, prefix, proton) {
     const esc = s => String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
     let reg = 'Windows Registry Editor Version 5.00\r\n';
     for (const v of missing) {
+        reg += `\r\n[${v.root}\\${v.subkey}]\r\n`;
+        if (v.valueType === 'key') continue;
         const name = v.valueName ? `"${esc(v.valueName)}"` : '@';
-        const val = v.valueType === 'dword'
-            ? `dword:${(Number(v.data) >>> 0).toString(16).padStart(8, '0')}`
-            : `"${esc(v.data)}"`;
-        reg += `\r\n[${v.root}\\${v.subkey}]\r\n${name}=${val}\r\n`;
+        const val = v.valueType === 'dword' ? `dword:${(Number(v.data) >>> 0).toString(16).padStart(8, '0')}`
+                  : v.valueType === 'binary' ? `hex:${(v.data.match(/../g) || []).join(',')}`
+                  : `"${esc(v.data)}"`;
+        reg += `${name}=${val}\r\n`;
     }
     const regFile = path.join(os.tmpdir(), `gog_script_reg_${game.app_id}.reg`);
     fs.writeFileSync(regFile, reg, 'utf8');
@@ -3358,6 +3410,7 @@ function recipeFor(game) {
     if (isWitcher1EnhancedEdition(game)) return byId('witcher1ee');
     if (isRoadRash(game))                return byId('roadrash');
     if (isFallout3(game))                return byId('fallout3');
+    if (isGogDiablo(game))               return byId('diablo');
     if (isGogOpenMW(game))               return byId('openmw');
     if (isTheWay(game))                  return byId('theway');
     const named = gameFixes.fixFor(game.executable || game.launch_target || '');

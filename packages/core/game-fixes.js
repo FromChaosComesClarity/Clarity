@@ -106,6 +106,21 @@ const FIXES = [
         handledBy: "the launcher's registry value, and a non-Intel GPU reported to the game on Intel hosts",
     },
     {
+        id: 'diablo',
+        title: 'Diablo + Hellfire (GOG)',
+        symptom: 'Nothing seems to open; or the launcher fills the screen with its own background tiled, or an empty box appears.',
+        why:
+            "Two faults. The game finds its own data through two registry values GOG's installer "
+            + "writes, Archives\\DiabloInstall and DiabloCD; without them it looks for the CD and says so "
+            + "in a box whose text never draws. GOG's script writes them as HKLM and HKCU, which Clarity's "
+            + "reading of install scripts used to skip. Then Play started GOG's launcher, a small fixed "
+            + "menu that adds a click and, under a compositor that fullscreens games, is stretched over "
+            + "the screen with its background tiled.",
+        env: {},
+        settings: [],
+        handledBy: "GOG's registry values, and Play starting the game rather than the launcher (the launcher and Hellfire stay in the picker)",
+    },
+    {
         id: 'roadrash',
         title: 'Road Rash (1996, PC)',
         exe: 'roadrash.exe',
