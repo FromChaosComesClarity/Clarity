@@ -4201,7 +4201,10 @@ function addGameShortcut(game) {
         comment: `Launch ${String(game.Game || 'Game')} via Clarity`,
         // See the install-to-menu handler above for why selfSpawnArgs, not a bare array.
         exec: suitePath, args: host.selfSpawnArgs([`--game=${game.id}`], path.join(__dirname, '..', '..')), icon: iconPath,
-        categories: ['Game'], wmClass: 'clarity',
+        // ⚠️ No StartupWMClass. With "clarity" here every game shortcut also claimed Clarity's
+        // own window, and Plasma's taskbar showed a game's icon for Clarity. The shortcut only
+        // starts Clarity; the window belongs to clarity.desktop.
+        categories: ['Game'],
     };
     const appsDir = host.desktop.appsDir();
     host.desktop.writeLauncher(appsDir, entry);
@@ -4210,6 +4213,23 @@ function addGameShortcut(game) {
     // writeLauncher sets the bit, markTrusted the GNOME metadata.
     host.desktop.markTrusted(host.desktop.writeLauncher(host.desktop.desktopDir(), entry));
 }
+
+// Shortcuts written before that carry the line; take it out of them, and nothing else.
+function cleanGameShortcutWmClass() {
+    for (const dir of [host.desktop.appsDir(), host.desktop.desktopDir()]) {
+        let names = [];
+        try { names = fs.readdirSync(dir).filter(n => /^clarity-game-\d+\.desktop$/.test(n)); } catch { continue; }
+        for (const n of names) {
+            const f = path.join(dir, n);
+            try {
+                const text = fs.readFileSync(f, 'utf8');
+                if (!/^StartupWMClass=clarity$/m.test(text)) continue;
+                fs.writeFileSync(f, text.replace(/^StartupWMClass=clarity\n/m, ''));
+            } catch {}
+        }
+    }
+}
+app.whenReady().then(() => { try { cleanGameShortcutWmClass(); } catch {} });
 
 function removeGameShortcut(gameId) {
     const appsDir = host.desktop.appsDir();

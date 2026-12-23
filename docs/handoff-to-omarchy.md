@@ -1,138 +1,82 @@
 # Back to the Omarchy machine, handoff
 
-**Written 2026-12-22 on the Nobara machine, after working through `docs/handoff-to-nobara.md`.**
-Read this first. Jose's first job on the Omarchy machine is **correcting the website**: the 1.34.0
-post says Diablo + Hellfire now plays, and it does not, not properly, on either machine.
+**Written 2026-12-23 on the Nobara machine (Intel HD 4600, KDE Plasma 6.8, Wayland), after working
+through `docs/handoff-to-nobara.md` (up to 1.35.1).** It replaces the previous version of this file,
+which the Omarchy machine acted on: the Diablo correction is published and 1.34.1 shipped.
 
-## 1. The website correction (do this first)
+## Start here
 
-The 1.34.0 post is titled "Diablo + Hellfire asked for a CD in an empty box. Now it plays, and
-DevilutionX runs on the copy you own". The first half is wrong. What is true, measured on Nobara and
-confirmed by Jose on Omarchy:
+`nobara` holds 1.35.1 plus one fix and this file:
 
-- **The original Diablo and Hellfire do not play properly under Wine/Proton.** After the intro
-  videos, the game's own menus (title screen, main menu, hero selection) draw as a blank white
-  screen on current Wine/Proton, black on older ones. Sound works, and the menus still respond
-  blind (the selected item repaints under the mouse or arrow keys), but nobody can play that way.
-- **It is an upstream Wine fault, not Clarity's:** Wine bug 59782, "Diablo (GOG): Menu screen is
-  completely white, though functional", filed 2026-05-21, still UNCONFIRMED. A Wine developer on it:
-  "I'm not sure this is really a regression as I don't think Diablo's menu has ever worked
-  correctly" (the old DirectDraw redraw problem, Wine bug 2082). GOG forum threads report the same:
-  the menu is invisible under Wine and you navigate blind.
-  http://bugs.winehq.org/show_bug.cgi?id=59782
-- **What does work, on both machines (Jose played them):** **DevilutionX** from Fan Games & Source
-  Ports, running the Diablo and Hellfire data from the GOG copy Clarity installed, menus and all; and
-  the **Diablo 1 HD Mod (Belzebub)**. DevilutionX is the way to play it, and the forum threads say so
-  too.
-- **What 1.34.0 and this branch did fix:** the "insert the CD" empty box (registry values), the
-  white rectangle from GOG's DirectDraw wrapper (Wine's own ddraw), and, on this branch, GOG's
-  launcher opening nothing at all (section 2). Those were real faults. Fixing them led to the menus,
-  which no fix reaches.
+- `b08c305` Game shortcuts stop claiming Clarity's window (section 2)
 
-So the correction amounts to: the original game starts and plays its videos, but its menus are blank
-under Wine, an upstream bug; play Diablo and Hellfire through DevilutionX, which Clarity installs
-from your own copy. Wording is Jose's; the facts above are what was measured. Also check the 1.34.0
-release notes on GitHub, which may make the same claim.
+No version bump: whether it ships as 1.35.2 is Jose's call.
 
-**Already corrected in the app on this branch:** the Diablo recipe's text on the Recipes page now
-says the menus stay blank under Wine and points to DevilutionX (`game-fixes.js`, id `diablo`).
+## 1. What the Nobara handoff asked for: tested on 1.35.1
 
-## 2. Diablo's launcher opened nothing, on both machines: fixed
+The AppImage was built here from `nobara` (`npm install` fetched the `openbor-v1` files). Release
+checks: `clarity` GLIBC_2.25; `better_sqlite3.node`, `comet`, `anybor_libretro.so` and `borplayer`
+GLIBC_2.34. Deployed to `~/Apps/Clarity`.
 
-Every button in GOG's Diablo launcher except Exit did nothing, on Nobara and on Omarchy. A
-`WINEDEBUG=+process` trace of a click on DIABLO showed the launcher starting `ERROR\DX\Diablo.exe`:
-it builds each command from `HKLM\Software\GOG.com\Games\1412601690` value `path`, and "ERROR" is
-what it gets when that is missing. The key existed but was empty.
-
-Galaxy writes those values on Windows for every game, outside any `goggame-<id>.script`, so 1.33.1
-and 1.34.0 never wrote them. `injectGogRegistry` did, but only in the Installer window's setup
-flow, which headless installs never go through.
-
-**The fix** (`installer-engine.js`, `gogGalaxyValues()` feeding `gogScriptRegistry()`): before every
-GOG launch, when missing, in both registry views: `path` (no trailing backslash; the launcher
-appends `\DX\...`), `gameID`, `productID`, `gameName`, and from the primary play task `exe`,
-`exeFile`, `workingDir`. A game with no install script gets these too.
-
-**Verified on Nobara** by clicking the launcher from a script (see section 6): DIABLO starts
-`...\Diablo\DX\Diablo.exe` (Blizzard intro), HELLFIRE starts `...\Hellfire\hellfire.exe` (its intro),
-VIDEO SETTINGS starts `...\DX\dxcfg.exe` (GOG's DirectX configuration window). **Verified on
-Omarchy 2026-12-23**, clicking the same way: on 1.34.0's code DIABLO started nothing; on this branch
-DIABLO, HELLFIRE and VIDEO SETTINGS each start their program, a second launch writes no values, and
-Missile Command: Recharged still starts after getting its own.
-
-## 3. Diablo's menus: everything tried
-
-On Nobara (HD 4600, Proton-GE 11 and Proton 9), all with the game's sound working:
-
-| Tried | Result |
+| Item | Result |
 |---|---|
-| Wine's ddraw on OpenGL (the recipe) | white menus |
-| Wine's software renderer (`HKCU\Software\Wine\Direct3D` `renderer=gdi`) | white menus |
-| A 640x480 Wine virtual desktop | white menus, in a 640x480 box |
-| cnc-ddraw 7.1.0.0 (MIT) beside the DX build, loaded as native (`+loaddll`), OpenGL renderer | white menus |
-| cnc-ddraw, GDI renderer | white menus |
-| Proton 9.0, on a copy of the prefix | black menus |
+| **Sanitarium (Legacy)**, GOG | Works. Launched through the engine (`installer launch gog_1207658811`): `applyGogScriptIni()` wrote the two missing values, `path=Z:\...\Sanitarium\Data\` and `savepath=Z:\...\Sanitarium\saves`; the command carried `--no-console` and no console window opened. Clicked through the intro (mouse only, inside the game window) into the asylum: the opening cutscene played and the view then scrolled after the character walking toward the angel statue. |
+| **SWOS United** | Works. Jose installed it from the app (Ports & Mods, from `SWOSU-portable.zip`, v1.0b, 2026-12-22) with SWOS 96/97 already installed, and played into a match: "works perfectly". |
+| **OpenBOR on the HD 4600** | Works. Jose played **Streets of Rage X** (already tagged Tested). The question in the handoff, whether the scaled-texture video is light enough for this chip, is answered. No other OpenBOR game was tried, so none of the twelve unchecked picks earns a Tested tag from this. |
+| KDE screen picker with OpenBOR and SWOS United | Not tested. |
 
-Bundling cnc-ddraw was considered and dropped: it changes nothing here. Everything was undone: GOG's
-`dx/ddraw.dll` restored (same hash), cnc-ddraw's files removed, registry experiments reverted, the
-Proton 9 test run on a throwaway copy of the prefix.
+**Note for testing from a script:** clicks only. A key sent through XTest goes to whatever has focus,
+and the terminal running Claude Code takes Escape as an interrupt (it happened twice here).
 
-**Diablo (Classic)** (the root `Diablo.exe`) is a separate case: the launcher now starts it, but it
-asks for the CD. A `D:` drive mapped to the game folder and marked `cdrom` did not help; it probably
-checks the disc label. Not pursued. Its own `ddraw.dll` gives no window at all, as on Omarchy.
+## 2. Fixed: the taskbar showed a game's icon for Clarity
 
-## 4. State of the branch
+Jose saw Clarity's window in Plasma's taskbar wearing the icon of Blood: Fresh Supply, one of his
+desktop shortcuts.
 
-`nobara`, pushed, on top of 1.34.0:
+**Cause:** every game shortcut (`clarity-game-<id>.desktop`, on the desktop and in the app menu)
+carried `StartupWMClass=clarity`, the same as `clarity.desktop`. Plasma could match Clarity's own
+window to any of them; with about twenty shortcuts it picked Blood's.
 
-- `0bdbe4c` Write Galaxy's own registry values before a GOG launch
-- the recipe's corrected text, the AppImage choice for shortcuts, and this handoff
+**Fix** (`apps/manager/main.js`): new shortcuts no longer write `StartupWMClass` (they only start
+Clarity with `--game=<id>`; the window belongs to `clarity.desktop`). At startup,
+`cleanGameShortcutWmClass()` removes that one line from the `clarity-game-<id>.desktop` files Clarity
+wrote before, in both folders, and touches nothing else.
 
-Shipped as 1.34.1 on 2026-12-23; the 1.34.0 post and release notes were corrected the same day. If it ships, the release notes are the
-launcher fix plus the honest Diablo note. Release steps as always: Jose merges, tag, build from the
-tag, glibc no higher than GLIBC_2.34, grep the asar (`gogGalaxyValues`, `_old`). An AppImage of the branch is
-deployed on Nobara (`~/Apps/Clarity`).
+**Verified on Nobara:** after the restart all shortcuts were clean, and KWin reports the window as
+`resourceClass=clarity`, `desktopFileName=clarity`, systemd scope `app-clarity-<pid>.scope`. The
+taskbar still showed Blood's icon: **plasmashell keeps the match it made before in memory.**
+`kbuildsycoca6` plus a panel restart through systemd cleared it, and the taskbar shows Clarity's icon.
+So anyone updating sees it corrected at their next login or panel restart; no new shortcut can
+cause it again.
 
-Not done from `handoff-to-nobara.md`: installing DevilutionX from the app UI. Jose confirmed
-DevilutionX itself plays on both machines.
+**On Omarchy:** Hyprland has no taskbar matching of this kind, but the Waybar/launcher side may read
+`StartupWMClass`. Worth a glance that the Clarity bar widget and launcher still find the app.
 
-## 4b. The desktop shortcut on Plasma: verified
+## 3. Also from this session
 
-Checked on Nobara (KDE Plasma 6.8, Wayland) with Forsaken Remastered:
+- The previous session's handoff items are done: Diablo launcher fix, recipe text, `Clarity_old`
+  shortcut fix, desktop shortcut verified on Plasma (all in 1.34.1).
+- Plasma's panel must be restarted through systemd (`kquitapp6 plasmashell; systemctl --user start
+  plasma-plasmashell.service`), never `kstart` from a terminal: a terminal from before a logout or
+  KWin restart hands every app opened from the panel a dead `XAUTHORITY`. Jose's XP-theme script
+  was fixed for this earlier.
+- `qdbus6` is not installed on Nobara; `qdbus` is. KWin scripting through it works for reading
+  window properties (`workspace.windowList()`, `console.info`, read back from the user journal).
 
-- The launcher lands in `~/Desktop` and `~/.local/share/applications` together, valid
-  (`desktop-file-validate` silent), mode 755, `metadata::trusted` set. On the desktop it shows the
-  game's cover as its icon and its name below.
-- **No trust prompt:** opened through `kioclient exec` (the same KIO path and checks as a
-  double-click), it started Clarity straight away on Forsaken's page, with the gamepage desktop
-  button shown as on.
-- Jose toggled it from all three places, the gamepage button, a right-click on the cover, and Ctrl+D
-  in the palette (off, on, off): both files gone at the end, both folders changed in the same
-  second. Only the final state was read, not each step.
+## 4. Open
 
-**Fixed while testing:** the launcher's executable came from the first `Clarity*.AppImage` in the
-app folder, and the deploy step keeps `Clarity_old.AppImage` beside the new one. Directory order is
-not alphabetical, so a shortcut could have pointed at the old build. `suiteExecutable()`
-(`desktop-descriptor.js`) now prefers `Clarity.AppImage` exactly, never takes an `_old` or backup
-copy, and otherwise behaves as before. This also covers the menu entries and the Couch autostart,
-which use the same function.
+- Diablo's blank menus (Wine bug 59782), Diablo (Classic) asking for its CD.
+- KDE screen picker with OpenBOR and SWOS United.
+- The twelve untested OpenBOR picks (ChronoCrash needs an account to download).
+- SWOS United's 2026/27 teams add-on, apt support for the Gaming Setup card, Fallout 3 on an Intel
+  plus NVIDIA laptop.
 
-## 5. Other things from this Nobara session
+## Rules that still hold
 
-- **Leftover Wine processes.** Jose saw old ones in btop (a Road Rash among them). Road Rash runs
-  through Steam, so that one was Steam's. Two were from Claude's own test runs (umu wrappers waiting
-  on a closed Wine session) and were stopped. Nothing Clarity-launched was found lingering; worth a
-  look only if it recurs with a game Clarity started.
-
-## 6. Learned here
-
-- **python-xlib's XTest can click inside Wine's X11 windows** under XWayland on KDE: find the window
-  by `_NET_WM_NAME` with `map_state == 2`, translate to root coordinates, `xtest.fake_input`. It made
-  the launcher testable without a person.
-- **Never send keys that way.** A key goes to whatever has focus; when the game did not, Escape
-  landed in the terminal running Claude Code and interrupted it, twice. Mouse movement is safe.
-- **Never pass a dummy Proton path to `regeditCommand`.** With no runtime it falls back to the
-  system Wine, which starts upgrading the Proton prefix (it once popped a Wine Mono installer on
-  Fallout 3's prefix, which was rebuilt).
-- **Test a different Proton on a copy of the prefix.** Proton 9 on an 11 prefix says "Removing newer
-  prefix" and rebuilds it, dropping its registry values.
+- Work on `nobara`, open PRs to `main`. Jose merges, or tells you to. Never push to `main` or
+  force-push a shared branch.
+- Releases and website posts are made on the Omarchy machine.
+- UI strings never name another distribution; the website and release notes may.
+- Before calling a build ready: glibc no higher than GLIBC_2.34, grep the asar for the change
+  (`cleanGameShortcutWmClass`).
+- An intro is not a working game: get into play before saying something works.
