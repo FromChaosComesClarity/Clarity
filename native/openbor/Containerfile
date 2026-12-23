@@ -1,0 +1,10 @@
+# An old enough system to build what Clarity plays OpenBOR games with. AlmaLinux 9 has glibc 2.34,
+# exactly Clarity's floor, and is supported until 2032. Built on a current desktop the files ask
+# for 2.38. (Debian 11 was tried first: past its end of life, its packages answer 404.)
+FROM docker.io/library/almalinux:9
+RUN dnf -y install dnf-plugins-core && dnf config-manager --set-enabled crb && dnf -y install \
+    gcc gcc-c++ make nasm python3 pkgconf-pkg-config binutils tar gzip diffutils which file \
+    libX11-devel libXext-devel libXcursor-devel libXi-devel libXrandr-devel libXScrnSaver-devel libXfixes-devel \
+    libxkbcommon-devel wayland-devel wayland-protocols-devel mesa-libEGL-devel mesa-libGL-devel mesa-libGLES-devel \
+    libdrm-devel mesa-libgbm-devel pulseaudio-libs-devel pipewire-devel alsa-lib-devel systemd-devel dbus-devel \
+    && dnf clean all

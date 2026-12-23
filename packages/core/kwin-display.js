@@ -29,7 +29,7 @@ const PLUGIN = 'clarity-game-display';
 // Window classes worth moving. umu/Proton covers everything launched through a compatibility
 // layer, which is nearly every game here; the rest are the runners we launch directly.
 const GAME_CLASSES = ['steam_app_', 'dosbox', 'scummvm', 'openbor', 'gzdoom', 'uzdoom',
-    'ironwail', 'vkquake', 'quake', 'raze', 'buildgdx', 'ecwolf', 'cannonball', 'devilutionx'];
+    'ironwail', 'vkquake', 'quake', 'raze', 'buildgdx', 'ecwolf', 'cannonball', 'devilutionx', 'swos.x86_64'];
 
 function which(bin) {
     for (const dir of (process.env.PATH || '').split(path.delimiter)) {

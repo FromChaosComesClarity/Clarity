@@ -20,6 +20,8 @@ const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
 const doomSoundtrack = require('./doom-soundtrack.js');
+const openbor = require('./openbor.js');
+const openborPicks = require('./openbor-picks.js');
 
 // ── The catalogue ────────────────────────────────────────────────────────────
 // `archive` matches the file the user drops on us, so a mis-dropped download is caught
@@ -410,18 +412,44 @@ const RECIPES = [
         data: 'diablo',
     },
     {
+        id: 'swosunited',
+        title: 'SWOS United',
+        kind: 'Source port',
+        game: 'Sensible World of Soccer',
+        blurb: 'Sensible World of Soccer 96/97 rebuilt from the original: widescreen, gamepads, online play and today\u2019s teams. From the makers of SWOS 2020, and native on Linux.',
+        source: {
+            name: 'GitHub, SWOS-United/SWOS-United',
+            url: 'https://github.com/SWOS-United/SWOS-United/releases/latest',
+            hint: 'On the Releases page, download SWOSU-portable.zip. The one named PortMaster is for handhelds.',
+        },
+        /*
+         * It reads the original game through data its own setup converts, so nothing is linked:
+         * swosdata, the setup's command-line half, makes userdata/assets/ out of the GOG copy and
+         * only reads it. userdata/ is also what makes the copy portable, so settings and saves
+         * stay in this folder. 2026/27 teams are a separate download, made in the game itself.
+         */
+        archive: /^swosu-portable.*\.zip$/i,
+        samples: ['SWOSU-portable.zip'],
+        dirName: 'SWOS United',
+        entry: { exe: /^SWOS\.x86_64$/, platform: 'linux' },
+        data: 'swos',
+        convertData: (exeDir, dataPath) => swosUnitedData(exeDir, dataPath),
+        launchArgs: '--fullscreen=desktop',
+    },
+    {
         id: 'swos2020',
         title: 'SWOS 2020',
         kind: 'Fan game',
         game: '',
-        blurb: 'Sensible World of Soccer rebuilt for modern machines by SWOS United, widescreen, USB controllers and updated team data.',
+        blurb: 'Sensible World of Soccer rebuilt for modern machines. Needs no original game. Its makers have moved on to SWOS United, above.',
         source: {
-            name: 'sensiblesoccer.de, SWOS 2020',
-            url: 'https://sensiblesoccer.de/swos-2020',
-            hint: 'Download the Windows build from the SWOS 2020 page. It is an installer named like swos2020_v7.7_setup.exe. It is unpacked rather than run, so no wizard.',
+            // ⚠️ sensiblesoccer.de/swos-2020 leads to SWOS United's download since December 2026.
+            name: 'no longer offered by its makers',
+            url: '',
+            hint: 'Its makers now offer SWOS United instead. If you still have the SWOS 2020 installer, named like swos2020_v7.7_setup.exe, it installs from here.',
         },
         // Shipped as an NSIS setup.exe, not an archive, see findExtractor.
-        archive: /swos.*\.(zip|7z|rar|exe)$/i,
+        archive: /swos(?!u-).*\.(zip|7z|rar|exe)$/i,
         samples: ['swos2020_v7.7_setup.exe'],
         dirName: 'SWOS 2020',
         // Six executables ship here and most are traps, a DLC manager, a database browser,
@@ -556,16 +584,19 @@ const RECIPES = [
         kind: 'OpenBOR',
         game: '',
         dynamic: true,
-        blurb: 'Any OpenBOR game, Streets of Rage X, Streets of Vendetta and the rest. Drop in the archive you downloaded and the name is taken from the game itself.',
+        blurb: 'Any OpenBOR game, Streets of Rage X, Streets of Vendetta and the rest, played natively with the engine version each one needs. Add the download, or just its .pak file.',
         source: {
             name: 'ChronoCrash, the OpenBOR community',
             url: 'https://www.chronocrash.com/forum/resources/',
-            hint: 'Download the Windows build of any OpenBOR game, a zip or rar containing the game exe and a Paks folder.',
+            hint: 'Download any OpenBOR game, for any system. A zip, rar or 7z with the .pak inside, or the .pak by itself.',
         },
-        archive: /\.(zip|7z|rar)$/i,
-        contains: { pak: /(^|\/)Paks\/[^/]+\.pak$/i },
+        // The .pak is the game (see openbor.js). The rest of the download is kept beside it: an
+        // .exe there is never run, but AnyBOR reads it to learn which engine the game was built on.
+        archive: /\.(zip|7z|rar|pak)$/i,
+        samples: ['Game.pak'],
+        contains: { pak: /\.pak$/i },
         dirName: 'OpenBOR',
-        entry: { exe: /\.exe$/i, platform: 'windows' },
+        entry: { exe: /\.pak$/i, platform: 'linux' },
         data: null,
         category: 'OpenBOR',
     },
@@ -645,6 +676,16 @@ const DATA_SPECS = {
         titles: [/^diablo(\s*\+\s*hellfire)?$/i, /^diablo:? hellfire$/i],
         exclude: [/hd mod|belzebub|diablo\s*(ii|iii|iv|2|3|4)\b|immortal|resurrected/i],
         owned: 'You own Diablo but it is not installed. Install it first and this will find DIABDAT.MPQ automatically.',
+    },
+
+    // The PC game, which SWOS United's setup converts. Both files are read by it, and between them
+    // they are found only in a full install of 96/97.
+    swos: {
+        label: 'Sensible World of Soccer 96/97',
+        mainFile: /^swcpich1\.p16$/i,
+        titles: [/sensible world of soccer/i, /^swos( 96\/97)?$/i],
+        exclude: [/2020|united/i],
+        owned: 'You own Sensible World of Soccer but it is not installed. Install it first and this will find it automatically.',
     },
 
     // Named by file rather than by folder: every storefront nests the IWAD somewhere
@@ -894,6 +935,19 @@ function daggerfallUnityPath(gameDir, file = DFU_SETTINGS) {
     } catch (e) {
         return { ok: false, error: `Installed, but Daggerfall Unity could not be told where the game is: ${e.message}` };
     }
+}
+
+// SWOS United's game data, made from the original by the converter in the download.
+function swosUnitedData(gameDir, original) {
+    const tool = path.join(gameDir, 'swosdata');
+    try { fs.chmodSync(tool, 0o755); } catch {}
+    const out = path.join('userdata', 'assets');
+    const r = spawnSync(tool, ['--dos', original, '--res', '.', '--out', out], { cwd: gameDir, encoding: 'utf8', timeout: 120000 });
+    if (r.status !== 0 || !fs.existsSync(path.join(gameDir, out, 'ASSETS.ini'))) {
+        const why = `${r.stderr || ''}${r.stdout || ''}${r.error ? r.error.message : ''}`.trim().split('\n').pop();
+        return { ok: false, error: `SWOS United could not make its game data from your copy. ${why}` };
+    }
+    return { ok: true, linked: [] };
 }
 
 function selfCheck() {
@@ -1154,27 +1208,6 @@ function findFiles(root, pattern, maxDepth = 4) {
 
 // Depth-limited hunt for the entry point. Shallow on purpose, an .exe buried four levels
 // down is a redistributable or a tool, not the game.
-// The executable that lives beside a marker directory. OpenBOR's engine is renamed to the
-// game, so position is the only thing that identifies it.
-function findEntryBesideDir(root, dirPattern, exePattern, maxDepth = 3) {
-    const walk = (dir, depth) => {
-        let entries = [];
-        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return ''; }
-        if (entries.some(e => e.isDirectory() && dirPattern.test(e.name))) {
-            const exe = entries.find(e => e.isFile() && exePattern.test(e.name));
-            if (exe) return path.join(dir, exe.name);
-        }
-        if (depth >= maxDepth) return '';
-        for (const e of entries) {
-            if (!e.isDirectory()) continue;
-            const hit = walk(path.join(dir, e.name), depth + 1);
-            if (hit) return hit;
-        }
-        return '';
-    };
-    return walk(root, 0);
-}
-
 function findEntry(root, pattern, maxDepth = 3) {
     const walk = (dir, depth) => {
         let entries = [];
@@ -1203,7 +1236,7 @@ function listRecipes() {
         // nothing to download, and a Quake mod is the exception that does.
         onEngine: !!r.onEngine, needsArchive: !!r.needsArchive, folder: !!r.folder,
         data: r.data ? { id: r.data, label: DATA_SPECS[r.data]?.label || r.data } : null,
-    }));
+    })).flatMap(r => r.id === 'openbor' ? [r, ...openborPicks.picks(r)] : [r]);
 }
 
 // Which file extensions the install picker offers. Derived from the recipes' own samples
@@ -1653,10 +1686,11 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
     let dirName = recipe.dirName;
     let key = recipe.id;
     if (recipe.contains) {
-        const entries = inspectArchive(archivePath);
+        const bare = openbor.isPak(archivePath);
+        const entries = bare ? [path.basename(archivePath)] : inspectArchive(archivePath);
         if (!entries.length) return { ok: false, error: 'Could not read that archive. Install bsdtar (libarchive) if it is a .rar.' };
         const pak = entries.find(e => recipe.contains.pak.test(e));
-        if (!pak) return { ok: false, error: `That archive does not look like an OpenBOR game. It has no Paks folder inside. ${recipe.source.hint}` };
+        if (!pak) return { ok: false, error: `That archive does not look like an OpenBOR game. There is no .pak inside. ${recipe.source.hint}` };
         title = path.basename(pak).replace(/\.pak$/i, '').replace(/[_]+/g, ' ').trim() || recipe.title;
         dirName = title.replace(/[/\\:*?"<>|]/g, '').trim().slice(0, 64) || recipe.dirName;
         key = `${recipe.id}_${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
@@ -1688,6 +1722,9 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
     if (path.extname(archivePath).toLowerCase() === '.exe') {
         const got = extractInstaller(archivePath, target);
         if (!got.ok) return got;
+    } else if (openbor.isPak(archivePath)) {
+        fs.mkdirSync(path.join(target, 'Paks'));
+        fs.copyFileSync(archivePath, path.join(target, 'Paks', path.basename(archivePath)), fs.constants.COPYFILE_FICLONE);
     } else if (path.extname(archivePath).toLowerCase() === '.appimage') {
         const got = extractAppImage(archivePath, target);
         if (!got.ok) return got;
@@ -1710,14 +1747,12 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
         flattenSingleRoot(target);
     }
 
-    // For a shape-based recipe the entry point is defined by position, not by name: the
-    // OpenBOR engine is renamed per game, so the only reliable rule is "the exe that sits
-    // beside Paks/". A name-matching search would just pick the first .exe it tripped over.
-    const exe = recipe.contains ? findEntryBesideDir(target, /^Paks$/i, recipe.entry.exe)
+    // For a shape-based recipe the entry point is what the download holds, not a name.
+    const exe = recipe.contains ? openbor.findPak(target)
                                 : findEntry(target, recipe.entry.exe);
     if (!exe) {
         return { ok: false, error: recipe.contains
-            ? 'Unpacked, but no game executable was found next to the Paks folder.'
+            ? 'Unpacked, but no .pak was found inside.'
             : `Unpacked, but no matching executable was found inside. The download may be the wrong file.` };
     }
 
@@ -1727,13 +1762,13 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
         const spec = DATA_SPECS[recipe.data];
         if (spec && spec.extras) extra = resolveExtra(spec.extras[0], dataRows);
         // Link beside the executable. That is the engine's basedir, which is not always
-        // the top of the archive.
-        linked = linkGameData(recipe.data, data.paths || data.path, path.dirname(exe), extra, { copy: !!dataPath });
+        // the top of the archive. A port that converts the original's data makes its own.
+        linked = recipe.convertData ? recipe.convertData(path.dirname(exe), data.path) : linkGameData(recipe.data, data.paths || data.path, path.dirname(exe), extra, { copy: !!dataPath });
         if (!linked.ok) return { ok: false, error: linked.error };
     }
 
     // A native build unpacked from a zip may arrive without its executable bit.
-    if (recipe.entry.platform === 'linux') { try { fs.chmodSync(exe, 0o755); } catch {} }
+    if (recipe.entry.platform === 'linux' && !openbor.isPak(exe)) { try { fs.chmodSync(exe, 0o755); } catch {} }
 
     // Anything the engine has to be told before its first start, such as where the game
     // data is. Its own failure is reported rather than swallowed: an install that opens on
@@ -1785,7 +1820,7 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
     // actually unpacked instead of being written into the recipe. Each of these downloads
     // ships exactly one, and if a future one ships more, the first by name is the base
     // game and the others are its addons, which load themselves.
-    let launchArgs = '';
+    let launchArgs = recipe.launchArgs || '';
     if (recipe.entryIwad) {
         let found = [];
         try {
