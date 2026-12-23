@@ -21,6 +21,7 @@ const os = require('os');
 const { spawnSync } = require('child_process');
 const doomSoundtrack = require('./doom-soundtrack.js');
 const openbor = require('./openbor.js');
+const openborPicks = require('./openbor-picks.js');
 
 // ── The catalogue ────────────────────────────────────────────────────────────
 // `archive` matches the file the user drops on us, so a mis-dropped download is caught
@@ -1235,7 +1236,7 @@ function listRecipes() {
         // nothing to download, and a Quake mod is the exception that does.
         onEngine: !!r.onEngine, needsArchive: !!r.needsArchive, folder: !!r.folder,
         data: r.data ? { id: r.data, label: DATA_SPECS[r.data]?.label || r.data } : null,
-    }));
+    })).flatMap(r => r.id === 'openbor' ? [r, ...openborPicks.picks(r)] : [r]);
 }
 
 // Which file extensions the install picker offers. Derived from the recipes' own samples

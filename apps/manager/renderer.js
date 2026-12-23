@@ -291,7 +291,8 @@ function _customRow(r) {
 
         row.innerHTML =
             `<div class="ci-head"><span class="ci-title">${escHtml(r.title)}</span><span class="ci-kind">${escHtml(r.kind)}</span>${
-                r.game ? `<span class="ci-kind">for ${escHtml(r.game)}</span>` : ''}</div>` +
+                r.game ? `<span class="ci-kind">for ${escHtml(r.game)}</span>` : ''}${
+                r.pick ? `<span class="ci-kind" title="${r.pick.votes} ratings on ChronoCrash, December 2026">★ ${r.pick.rating.toFixed(2)}</span>` : ''}</div>` +
             `<div class="ci-blurb">${escHtml(r.blurb)}</div>` +
             (r.source.url
                 ? `<div class="ci-meta">Get it from <a href="#" data-url="${escHtml(r.source.url)}">${escHtml(r.source.name)}</a><br>${escHtml(r.source.hint)}</div>`
@@ -313,7 +314,7 @@ function _customRow(r) {
             ? () => addWindowsGameFromFolder().catch(e => showAlert(`Something went wrong.\n\n${e && e.message ? e.message : e}`))
             : () => runCustomInstall(r, btn);
         actions.appendChild(btn);
-        const tagText = r.dynamic
+        const tagText = r.pick ? '' : r.dynamic
             ? (r.installedCount ? `${r.installedCount} INSTALLED` : '')
             : (r.installed ? 'INSTALLED' : '');
         if (tagText) {
