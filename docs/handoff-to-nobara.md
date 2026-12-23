@@ -13,8 +13,8 @@ git pull --ff-only
 npm install          # also fetches the new OpenBOR files, see below
 ```
 
-`nobara` holds everything released up to **1.35.0** plus this file. If the pull refuses, there is
-local work that was never pushed: look at it before anything else. Then install the v1.35.0
+`nobara` holds everything released up to **1.35.1** plus this file. If the pull refuses, there is
+local work that was never pushed: look at it before anything else. Then install the v1.35.1
 AppImage from the release, or `npm run dist`.
 
 ⚠️ On the Omarchy machine the local `nobara` branch was tracking `origin/main`, so a pull there
@@ -60,11 +60,18 @@ The original game, which GOG renamed; not Sanitarium Enhanced (December 2026), w
 - `borplayer --script "300:start 308: 900:shot"` plays a game with no screen and saves frames. It is
   how the games were tested; use it instead of judging by a title screen.
 
-- **Suggestions:** `packages/core/openbor-picks.js` lists the thirteen best rated full games on
-  ChronoCrash (ten ratings or more, 4.5 stars or better, on 2026-12-23), shown as cards beside the
-  OpenBOR entry and on the website's ports page. They all install through the one `openbor` recipe.
-  The ratings are a snapshot, updated by hand. Every link opens, but most of these games have not been
-  run in Clarity, and ChronoCrash asks for an account to download.
+- **Suggestions:** `packages/core/openbor-picks.js`, shown as cards beside the OpenBOR entry and on the
+  website's ports page. They all install through the one `openbor` recipe. 1.35.0 had thirteen, the
+  best rated full games on ChronoCrash (ten ratings or more, 4.5 stars or better, on 2026-12-23; a
+  snapshot, updated by hand). **1.35.1** added Contra: Locked 'N' Loaded and Streets of Vendetta:
+  Cracoland War, and a **Tested** tag.
+- **Tested** means somebody played it in Clarity, and `TESTED` in that file says which version. Only
+  three have it: those two and Streets of Rage X. The other twelve are unchecked, so do not call them
+  supported. Play one properly on Nobara and it can have the tag. ChronoCrash asks for an account to
+  download.
+- **Contra can restart in the middle of a level.** It plays its first level on 6391 and stops only at
+  one button action, which is when `borplayer` moves it to 3741. Choosing v3.0 3741 in Compatibility
+  beforehand avoids that. A short session that never switched is not a fault.
 
 ### SWOS United
 - `custom-installers.js` id `swosunited`: the native portable build, whose own `swosdata` makes the
@@ -73,7 +80,7 @@ The original game, which GOG renamed; not Sanitarium Enhanced (December 2026), w
 
 ## What to test on Nobara
 
-None of 1.34.2 or 1.35.0 has run there.
+None of 1.34.2, 1.35.0 or 1.35.1 has run there.
 
 1. **OpenBOR on the HD 4600:** any game, from a zip and from a bare `.pak`. Video is one scaled
    texture, so it should be light, but it has only run on an NVIDIA card. Check speed, sound, a
