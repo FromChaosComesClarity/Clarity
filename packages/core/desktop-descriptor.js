@@ -46,8 +46,12 @@ function descriptorPath() {
  * the identical binary.
  */
 function suiteExecutable(baseDir, selfExecutable) {
+    // The deploy step keeps the previous build beside the new one as Clarity_old.AppImage, and
+    // directory order is not alphabetical, so "the first Clarity*.AppImage" could be the old one.
+    // The exact name first; a backup never.
     try {
-        const hit = fs.readdirSync(baseDir).find(f => /^Clarity.*\.AppImage$/i.test(f));
+        const files = fs.readdirSync(baseDir).filter(f => /^Clarity.*\.AppImage$/i.test(f) && !/_old\b|\.bak|backup/i.test(f));
+        const hit = files.find(f => f.toLowerCase() === 'clarity.appimage') || files[0];
         if (hit) return path.join(baseDir, hit);
     } catch {}
     return selfExecutable || null;

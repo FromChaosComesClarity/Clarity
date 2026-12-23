@@ -74,7 +74,10 @@ Mesa 26.3, KDE Plasma 6.8). Facts for the release notes; write them the way Jose
   GP, Old School Rally), Forsaken, Repose and Road Rash after the Steam settings below.
 
 Not verified: the bulk Steam button pressed on the real Steam config (Jose pressed it; its results
-were read back and were right, apart from the tools, now fixed); Steam Fallout 1 and 2 under OpenGL.
+were read back and were right, apart from the tools, now fixed).
+
+Update 2026-12-22, after the release: Jose confirmed that Fallout 1 and Fallout 2 have both been
+played under OpenGL and work.
 
 ## Check on Omarchy before merging
 
