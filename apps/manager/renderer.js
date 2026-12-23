@@ -292,7 +292,8 @@ function _customRow(r) {
         row.innerHTML =
             `<div class="ci-head"><span class="ci-title">${escHtml(r.title)}</span><span class="ci-kind">${escHtml(r.kind)}</span>${
                 r.game ? `<span class="ci-kind">for ${escHtml(r.game)}</span>` : ''}${
-                r.pick ? `<span class="ci-kind" title="${r.pick.votes} ratings on ChronoCrash, December 2026">★ ${r.pick.rating.toFixed(2)}</span>` : ''}</div>` +
+                r.pick?.rating ? `<span class="ci-kind" title="${r.pick.votes} ratings on ChronoCrash, December 2026">★ ${r.pick.rating.toFixed(2)}</span>` : ''}${
+                r.pick?.tested ? `<span class="ci-kind ci-ok" title="Played in Clarity: ${escHtml(r.pick.tested)}">Tested</span>` : ''}</div>` +
             `<div class="ci-blurb">${escHtml(r.blurb)}</div>` +
             (r.source.url
                 ? `<div class="ci-meta">Get it from <a href="#" data-url="${escHtml(r.source.url)}">${escHtml(r.source.name)}</a><br>${escHtml(r.source.hint)}</div>`

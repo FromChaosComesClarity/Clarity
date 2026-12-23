@@ -1,11 +1,14 @@
 'use strict';
 /*
  * OpenBOR games worth starting with, shown in the catalogue under the entry that installs any of
- * them. Not our taste: the best rated full games on ChronoCrash, the engine's own community, with
- * at least ten ratings and 4.5 stars or better on 2026-12-23, in the order that site ranks them. Demos and templates are left out.
+ * them. The first thirteen are not our taste: the best rated full games on ChronoCrash, the engine's
+ * own community, with at least ten ratings and 4.5 stars or better on 2026-12-23, in the order that
+ * site ranks them. Demos and templates are left out. The rest are here because they were played in
+ * Clarity.
  *
  * Every link is the game's own page, never a file: authors update these, and the page is theirs.
- * Not all of them have been run in Clarity; one that misbehaves can be given another engine.
+ * TESTED names the ones somebody has really played in Clarity, and what was played. A game that is
+ * not in it may well run, but nobody has checked; one that misbehaves can be given another engine.
  */
 const CC = 'https://www.chronocrash.com/forum/resources/';
 const PICKS = [
@@ -22,16 +25,28 @@ const PICKS = [
     ['He-Man', 'ABK', 4.64, 11, 'Masters of the Universe, played across a map of Eternia.', 'he-man.235/'],
     ['Silver Night\u2019s Crusaders', 'Crimsondeath', 4.50, 12, 'A new story in the world of Castlevania.', 'silver-nights-crusaders.3/'],
     ['Justice League Legacy', 'ZVitor', 4.60, 10, 'A large DC world and more than seventy characters.', 'justice-league-legacy.35/'],
+    ['Contra: Locked \u2018N\u2019 Loaded', 'Bloodbane', 4.00, 7, 'Run and gun instead of a brawler, with twelve weapons and a motorbike.', 'contra-locked-and-loaded.11/'],
+    ['Streets of Vendetta: Cracoland War', 'Felipe B. Silva', null, 0, 'Streets of Rage meets Vendetta, in the streets of S\u00e3o Paulo.', 'https://gamejolt.com/games/StreetsofVendetta/877470'],
 ];
+const TESTED = {
+    'Streets of Rage X': 'Beta 36',
+    'Contra: Locked \u2018N\u2019 Loaded': 'the 2013 .pak',
+    'Streets of Vendetta: Cracoland War': 'the 2024 version',
+};
+
+function source(by, page) {
+    const add = 'then add the file here.';
+    if (page.includes('itch.io')) return { name: `${by} on itch.io`, url: page, hint: `Free. Choose the Windows and Linux download, ${add}` };
+    if (page.includes('gamejolt.com')) return { name: `${by} on Game Jolt`, url: page, hint: `Free. Choose the download, ${add}` };
+    return { name: `${by} on ChronoCrash`, url: CC + page, hint: `Free, but the site asks for an account to download. Take the PC version, ${add}` };
+}
 
 // Shaped like a catalogue entry, so each gets the same card, search and Add button. They all
 // install through the one OpenBOR recipe, which names a game from what is inside its download.
 function picks(recipe) {
     return PICKS.map(([title, by, rating, votes, blurb, page]) => ({
-        ...recipe, title, blurb, pick: { rating, votes },
-        source: page.startsWith('http')
-            ? { name: `${by} on itch.io`, url: page, hint: 'Free. Choose the Windows and Linux download, then add the file here.' }
-            : { name: `${by} on ChronoCrash`, url: CC + page, hint: 'Free, but the site asks for an account to download. Take the PC version, then add the file here.' },
+        ...recipe, title, blurb, pick: { rating, votes, tested: TESTED[title] },
+        source: source(by, page),
     }));
 }
 
