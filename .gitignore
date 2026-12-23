@@ -19,6 +19,7 @@ assets/bin/linux/yt-dlp
 assets/bin/linux/gogdl
 assets/bin/linux/legendary
 assets/bin/linux/comet
+assets/bin/linux/openbor/
 
 # Couch wallpapers (272M), too large for git; become a first-run download pack (Phase 3b)
 apps/couch/assets/wallpapers/

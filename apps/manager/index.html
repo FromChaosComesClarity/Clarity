@@ -861,6 +861,9 @@
     .compat-chk { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text_main); cursor:pointer; }
     .compat-chk input { width:15px; height:15px; accent-color:var(--accent); cursor:pointer; }
     #modal-compat select, #modal-compat input[type="text"], #modal-compat textarea { width:100%; }
+    #modal-compat select { padding:9px 10px; font-size:12px; background:var(--bg); color:var(--text_main); border:1px solid var(--border_solid); }
+    /* An OpenBOR game runs natively, so what belongs to Wine is not offered for it. */
+    #modal-compat.native-game .wine-only { display:none !important; }
     .storage-row { display:flex; align-items:center; gap:10px; padding:8px 10px; background:var(--bg_panel); border:1px solid var(--border); border-radius:6px; }
     .storage-row .sr-name { flex:1; font-size:12.5px; color:var(--text_main); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .storage-row .sr-store { font-size:10px; color:var(--text_dim); text-transform:uppercase; letter-spacing:1px; }
@@ -3150,7 +3153,13 @@
           <select id="compat-launch-target"></select>
         </div>
 
-        <div style="display:flex; flex-direction:column; gap:4px;">
+        <div id="compat-row-bor" style="display:none; flex-direction:column; gap:4px;">
+          <label style="font-size:11px; color:var(--text_sec);">OpenBOR engine</label>
+          <select id="compat-bor-engine"></select>
+          <div style="font-size:11px; color:var(--text_dim); line-height:1.5;">Automatic reads the game and tries another engine if one cannot run it. Choose one yourself if the game plays wrong. Each engine keeps its own saves.</div>
+        </div>
+
+        <div id="compat-row-proton" class="wine-only" style="display:flex; flex-direction:column; gap:4px;">
           <label style="font-size:11px; color:var(--text_sec);">Proton / runtime</label>
           <select id="compat-proton"></select>
           <div id="compat-proton-note" style="display:none; font-size:11px; line-height:1.6; border:1px solid #f57c00; color:#f57c00; border-radius:8px; padding:8px 10px;">
@@ -3159,17 +3168,17 @@
           </div>
         </div>
 
-        <div style="display:flex; flex-direction:column; gap:4px;">
+        <div class="wine-only" style="display:flex; flex-direction:column; gap:4px;">
           <label style="font-size:11px; color:var(--text_sec);">Wine prefix <span style="color:var(--text_dim);">(blank = the default for this game)</span></label>
           <input type="text" id="compat-prefix" placeholder="~/.config/installer/prefixes/&lt;Game&gt;">
         </div>
 
-        <div style="display:flex; flex-direction:column; gap:4px;">
+        <div class="wine-only" style="display:flex; flex-direction:column; gap:4px;">
           <label style="font-size:11px; color:var(--text_sec);">Launch arguments</label>
           <input type="text" id="compat-launch-args" placeholder="-windowed -skipintro">
         </div>
 
-        <div style="display:flex; flex-direction:column; gap:4px;">
+        <div class="wine-only" style="display:flex; flex-direction:column; gap:4px;">
           <label style="font-size:11px; color:var(--text_sec);">Custom executable <span style="color:var(--text_dim);">(overrides the detected one)</span></label>
           <input type="text" id="compat-custom-exe" placeholder="">
         </div>
@@ -3179,12 +3188,12 @@
           <textarea id="compat-env" rows="3" style="resize:vertical;" placeholder="PROTON_USE_WINED3D=1"></textarea>
         </div>
 
-        <div style="display:flex; flex-direction:column; gap:4px;">
+        <div class="wine-only" style="display:flex; flex-direction:column; gap:4px;">
           <label style="font-size:11px; color:var(--text_sec);">Winetricks verbs</label>
           <input type="text" id="compat-winetricks" placeholder="corefonts vcrun2019">
         </div>
 
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; margin-top:2px;">
+        <div class="wine-only" style="display:grid; grid-template-columns:1fr 1fr; gap:8px 16px; margin-top:2px;">
           <label class="compat-chk"><input type="checkbox" id="compat-esync"> <span>Esync</span></label>
           <label class="compat-chk"><input type="checkbox" id="compat-fsync"> <span>Fsync</span></label>
           <label class="compat-chk"><input type="checkbox" id="compat-nvapi"> <span>DXVK-NVAPI</span></label>

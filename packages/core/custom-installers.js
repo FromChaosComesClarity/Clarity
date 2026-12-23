@@ -20,6 +20,7 @@ const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
 const doomSoundtrack = require('./doom-soundtrack.js');
+const openbor = require('./openbor.js');
 
 // ── The catalogue ────────────────────────────────────────────────────────────
 // `archive` matches the file the user drops on us, so a mis-dropped download is caught
@@ -556,16 +557,19 @@ const RECIPES = [
         kind: 'OpenBOR',
         game: '',
         dynamic: true,
-        blurb: 'Any OpenBOR game, Streets of Rage X, Streets of Vendetta and the rest. Drop in the archive you downloaded and the name is taken from the game itself.',
+        blurb: 'Any OpenBOR game, Streets of Rage X, Streets of Vendetta and the rest, played natively with the engine version each one needs. Add the download, or just its .pak file.',
         source: {
             name: 'ChronoCrash, the OpenBOR community',
             url: 'https://www.chronocrash.com/forum/resources/',
-            hint: 'Download the Windows build of any OpenBOR game, a zip or rar containing the game exe and a Paks folder.',
+            hint: 'Download any OpenBOR game, for any system. A zip, rar or 7z with the .pak inside, or the .pak by itself.',
         },
-        archive: /\.(zip|7z|rar)$/i,
-        contains: { pak: /(^|\/)Paks\/[^/]+\.pak$/i },
+        // The .pak is the game (see openbor.js). The rest of the download is kept beside it: an
+        // .exe there is never run, but AnyBOR reads it to learn which engine the game was built on.
+        archive: /\.(zip|7z|rar|pak)$/i,
+        samples: ['Game.pak'],
+        contains: { pak: /\.pak$/i },
         dirName: 'OpenBOR',
-        entry: { exe: /\.exe$/i, platform: 'windows' },
+        entry: { exe: /\.pak$/i, platform: 'linux' },
         data: null,
         category: 'OpenBOR',
     },
@@ -1154,27 +1158,6 @@ function findFiles(root, pattern, maxDepth = 4) {
 
 // Depth-limited hunt for the entry point. Shallow on purpose, an .exe buried four levels
 // down is a redistributable or a tool, not the game.
-// The executable that lives beside a marker directory. OpenBOR's engine is renamed to the
-// game, so position is the only thing that identifies it.
-function findEntryBesideDir(root, dirPattern, exePattern, maxDepth = 3) {
-    const walk = (dir, depth) => {
-        let entries = [];
-        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return ''; }
-        if (entries.some(e => e.isDirectory() && dirPattern.test(e.name))) {
-            const exe = entries.find(e => e.isFile() && exePattern.test(e.name));
-            if (exe) return path.join(dir, exe.name);
-        }
-        if (depth >= maxDepth) return '';
-        for (const e of entries) {
-            if (!e.isDirectory()) continue;
-            const hit = walk(path.join(dir, e.name), depth + 1);
-            if (hit) return hit;
-        }
-        return '';
-    };
-    return walk(root, 0);
-}
-
 function findEntry(root, pattern, maxDepth = 3) {
     const walk = (dir, depth) => {
         let entries = [];
@@ -1653,10 +1636,11 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
     let dirName = recipe.dirName;
     let key = recipe.id;
     if (recipe.contains) {
-        const entries = inspectArchive(archivePath);
+        const bare = openbor.isPak(archivePath);
+        const entries = bare ? [path.basename(archivePath)] : inspectArchive(archivePath);
         if (!entries.length) return { ok: false, error: 'Could not read that archive. Install bsdtar (libarchive) if it is a .rar.' };
         const pak = entries.find(e => recipe.contains.pak.test(e));
-        if (!pak) return { ok: false, error: `That archive does not look like an OpenBOR game. It has no Paks folder inside. ${recipe.source.hint}` };
+        if (!pak) return { ok: false, error: `That archive does not look like an OpenBOR game. There is no .pak inside. ${recipe.source.hint}` };
         title = path.basename(pak).replace(/\.pak$/i, '').replace(/[_]+/g, ' ').trim() || recipe.title;
         dirName = title.replace(/[/\\:*?"<>|]/g, '').trim().slice(0, 64) || recipe.dirName;
         key = `${recipe.id}_${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
@@ -1688,6 +1672,9 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
     if (path.extname(archivePath).toLowerCase() === '.exe') {
         const got = extractInstaller(archivePath, target);
         if (!got.ok) return got;
+    } else if (openbor.isPak(archivePath)) {
+        fs.mkdirSync(path.join(target, 'Paks'));
+        fs.copyFileSync(archivePath, path.join(target, 'Paks', path.basename(archivePath)), fs.constants.COPYFILE_FICLONE);
     } else if (path.extname(archivePath).toLowerCase() === '.appimage') {
         const got = extractAppImage(archivePath, target);
         if (!got.ok) return got;
@@ -1710,14 +1697,12 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
         flattenSingleRoot(target);
     }
 
-    // For a shape-based recipe the entry point is defined by position, not by name: the
-    // OpenBOR engine is renamed per game, so the only reliable rule is "the exe that sits
-    // beside Paks/". A name-matching search would just pick the first .exe it tripped over.
-    const exe = recipe.contains ? findEntryBesideDir(target, /^Paks$/i, recipe.entry.exe)
+    // For a shape-based recipe the entry point is what the download holds, not a name.
+    const exe = recipe.contains ? openbor.findPak(target)
                                 : findEntry(target, recipe.entry.exe);
     if (!exe) {
         return { ok: false, error: recipe.contains
-            ? 'Unpacked, but no game executable was found next to the Paks folder.'
+            ? 'Unpacked, but no .pak was found inside.'
             : `Unpacked, but no matching executable was found inside. The download may be the wrong file.` };
     }
 
@@ -1733,7 +1718,7 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
     }
 
     // A native build unpacked from a zip may arrive without its executable bit.
-    if (recipe.entry.platform === 'linux') { try { fs.chmodSync(exe, 0o755); } catch {} }
+    if (recipe.entry.platform === 'linux' && !openbor.isPak(exe)) { try { fs.chmodSync(exe, 0o755); } catch {} }
 
     // Anything the engine has to be told before its first start, such as where the game
     // data is. Its own failure is reported rather than swallowed: an install that opens on

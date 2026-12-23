@@ -631,7 +631,7 @@ function reportLaunchFailure(info) {
 // renderer supplies, so accepting arbitrary column names would let a bad payload
 // rewrite `id`, `store` or `installed` and orphan the game from its library entry,
 // the same class of break as the two-library.db split.
-const COMPAT_COLUMNS = new Set([
+const COMPAT_COLUMNS = new Set(['openbor_engine', 
     'prefix_path', 'proton_path', 'launch_args', 'custom_exe', 'custom_env',
     'winetricks', 'use_esync', 'use_fsync', 'use_dxvk_nvapi', 'use_battleye',
     'use_eac', 'notes',
@@ -644,7 +644,7 @@ ipcMain.handle('installer-compat-get', async (_, installerGameId) => {
             `SELECT id, title, store, app_id, install_path, executable, platform,
                     prefix_path, proton_path, launch_args, custom_exe, custom_env,
                     winetricks, use_esync, use_fsync, use_dxvk_nvapi, use_battleye,
-                    use_eac, launch_target, notes
+                    use_eac, launch_target, notes, openbor_engine
              FROM games WHERE id=?`).get(installerGameId);
         if (!row) return { ok: false, error: 'Game not found in Installer data.' };
         let protons = [];
@@ -653,7 +653,9 @@ ipcMain.handle('installer-compat-get', async (_, installerGameId) => {
         // glquake.exe and differ only by arguments), so they are keyed by index.
         let tasks = [];
         if (row.store === 'gog') { try { tasks = installerEngine.gogPlayTasks(installerGameId) || []; } catch {} }
-        return { ok: true, game: row, protons, tasks };
+        // An OpenBOR game offers its engine instead: which of AnyBOR's builds plays it.
+        const borEngines = installerEngine.openborEngines(row);
+        return { ok: true, game: row, protons, tasks, borEngines };
     } catch (e) { return { ok: false, error: e.message }; }
 });
 

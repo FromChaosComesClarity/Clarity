@@ -2879,6 +2879,15 @@ async function openCompatModal(installerGameId, title = '') {
     }
     psel.value = g.proton_path || '';
 
+    // An OpenBOR game runs natively: it has an engine to choose and no Proton.
+    const bor = res.borEngines || [];
+    document.getElementById('compat-row-bor').style.display = bor.length ? 'flex' : 'none';
+    box.classList.toggle('native-game', bor.length > 0);
+    const bsel = document.getElementById('compat-bor-engine');
+    bsel.innerHTML = '<option value="">Automatic</option>' +
+        bor.slice().reverse().map(e => `<option value="${escHtml(e)}">${escHtml(e)}</option>`).join('');
+    bsel.value = g.openbor_engine || '';
+
     // GOG play tasks, keyed by index, because two tasks can share an executable.
     const trow = document.getElementById('compat-row-target');
     const tsel = document.getElementById('compat-launch-target');
@@ -2923,6 +2932,7 @@ document.getElementById('btn-compat-save')?.addEventListener('click', async () =
         custom_env:     document.getElementById('compat-env').value.trim(),
         winetricks:     document.getElementById('compat-winetricks').value.trim(),
         notes:          document.getElementById('compat-notes').value,
+        openbor_engine: document.getElementById('compat-bor-engine').value,
         use_esync:      document.getElementById('compat-esync').checked    ? 1 : 0,
         use_fsync:      document.getElementById('compat-fsync').checked    ? 1 : 0,
         use_dxvk_nvapi: document.getElementById('compat-nvapi').checked    ? 1 : 0,

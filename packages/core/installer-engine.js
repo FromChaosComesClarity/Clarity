@@ -33,6 +33,7 @@ const gameFixes = require('./game-fixes.js');
 const shutdown = require('./shutdown.js');
 const mangohud = require('./mangohud.js');
 const padrelay = require('./padrelay.js');
+const openbor = require('./openbor.js');
 
 // ── Injected context (set by init) ────────────────────────────────────────────
 let configDir, prefixesDir, logDir, binDir, appImageDir, HOME, db, _onProgress, _onLaunchIssue, _onLaunchProgress, _onGameSession;
@@ -114,6 +115,8 @@ function ensureSchema(handle = db) {
         "ALTER TABLE games ADD COLUMN launch_args TEXT",
         "ALTER TABLE games ADD COLUMN is_dlc INTEGER DEFAULT 0",
         "ALTER TABLE games ADD COLUMN custom_exe TEXT",
+        // The OpenBOR engine the player fixed for a game, or empty to let AnyBOR choose.
+        "ALTER TABLE games ADD COLUMN openbor_engine TEXT",
     ]) { try { handle.prepare(sql).run(); } catch {} }
     try { handle.exec(`CREATE TABLE IF NOT EXISTS achievements (
         app_id         TEXT NOT NULL,
@@ -979,6 +982,9 @@ function setGogLaunchTarget(gameId, relPath, taskIndex) {
     return { ok: true, launchTarget: target, launchTaskIndex: index };
 }
 
+// The engines an OpenBOR game can be fixed to; empty for any other game.
+const openborEngines = (game) => openbor.isPak(game?.executable) ? openbor.listEngines(binDir) : [];
+
 async function launchGame(gameId, opts = {}) {
     // opts.onOutput(line) → "Play with Log": pipe the game's stdout/stderr live (for troubleshooting
     // problematic titles) instead of the normal detached/ignored spawn.
@@ -1370,7 +1376,9 @@ async function launchGame(gameId, opts = {}) {
     // A build native to THIS host needs no compatibility layer at all, checked BEFORE the
     // runtime gate, or a native title would be blocked on a Proton it never uses.
     if (game.platform === host.nativeOsKey) {
-        let native = { ...host.launchNative({ exe: resolvedExe, args: userArgs }), method: 'native' };
+        let native = openbor.isPak(resolvedExe)
+            ? openbor.command({ binDir, exe: resolvedExe, installPath, title: game.title, engine: game.openbor_engine })
+            : { ...host.launchNative({ exe: resolvedExe, args: userArgs }), method: 'native' };
         if (isTheWay(game)) {
             // Controllers it numbers the Windows way, and fullscreen it asks for and never gets.
             // The relay goes inside gamescope, not around it: the relay starts the game in a
@@ -3484,7 +3492,7 @@ function recipeFor(game) {
 }
 
 module.exports = {
-    init, setDb, ensureSchema, writeProgress, recipeFor,
+    init, setDb, ensureSchema, openborEngines, writeProgress, recipeFor,
     sanitizeLogName, expandTilde, resolvePathCaseInsensitive,
     quoteArg, commandLine,
     which, findLegendary, findGogdl, findComet, findUmu, findWineCached, findRuntime,
