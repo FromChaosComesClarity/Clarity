@@ -84,15 +84,36 @@ checks the disc label. Not pursued. Its own `ddraw.dll` gives no window at all, 
 `nobara`, pushed, on top of 1.34.0:
 
 - `0bdbe4c` Write Galaxy's own registry values before a GOG launch
-- this handoff and the recipe's corrected text
+- the recipe's corrected text, the AppImage choice for shortcuts, and this handoff
 
 No version bump: shipping this as 1.34.1 is Jose's call. If it ships, the release notes are the
 launcher fix plus the honest Diablo note. Release steps as always: Jose merges, tag, build from the
-tag, glibc no higher than GLIBC_2.34, grep the asar (`gogGalaxyValues`). An AppImage of the branch is
+tag, glibc no higher than GLIBC_2.34, grep the asar (`gogGalaxyValues`, `_old`). An AppImage of the branch is
 deployed on Nobara (`~/Apps/Clarity`).
 
-Not done from `handoff-to-nobara.md`: the desktop-shortcut toggle on Plasma, and installing
-DevilutionX from the app UI. Jose confirmed DevilutionX itself plays on both machines.
+Not done from `handoff-to-nobara.md`: installing DevilutionX from the app UI. Jose confirmed
+DevilutionX itself plays on both machines.
+
+## 4b. The desktop shortcut on Plasma: verified
+
+Checked on Nobara (KDE Plasma 6.8, Wayland) with Forsaken Remastered:
+
+- The launcher lands in `~/Desktop` and `~/.local/share/applications` together, valid
+  (`desktop-file-validate` silent), mode 755, `metadata::trusted` set. On the desktop it shows the
+  game's cover as its icon and its name below.
+- **No trust prompt:** opened through `kioclient exec` (the same KIO path and checks as a
+  double-click), it started Clarity straight away on Forsaken's page, with the gamepage desktop
+  button shown as on.
+- Jose toggled it from all three places, the gamepage button, a right-click on the cover, and Ctrl+D
+  in the palette (off, on, off): both files gone at the end, both folders changed in the same
+  second. Only the final state was read, not each step.
+
+**Fixed while testing:** the launcher's executable came from the first `Clarity*.AppImage` in the
+app folder, and the deploy step keeps `Clarity_old.AppImage` beside the new one. Directory order is
+not alphabetical, so a shortcut could have pointed at the old build. `suiteExecutable()`
+(`desktop-descriptor.js`) now prefers `Clarity.AppImage` exactly, never takes an `_old` or backup
+copy, and otherwise behaves as before. This also covers the menu entries and the Couch autostart,
+which use the same function.
 
 ## 5. Other things from this Nobara session
 
