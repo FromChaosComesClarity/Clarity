@@ -1023,6 +1023,8 @@ async function launchGame(gameId, opts = {}) {
     if (game.store === 'gog' && installPath && game.app_id) {
         try { applyGogSupportFiles(installPath, game.app_id); }
         catch (e) { console.error('[launch] gog-support restore failed:', e.message); }
+        try { applyGogScriptIni(installPath, game.app_id); }
+        catch (e) { console.error('[launch] GOG config values not written:', e.message); }
     }
 
     // GOG's workingDir is not decoration: DOS games are started from their DOSBOX folder and
@@ -1073,6 +1075,13 @@ async function launchGame(gameId, opts = {}) {
         return args;
     })();
     let allArgs = [...gogTaskArgs, ...userArgs];
+    // Windows builds of ScummVM open a status console by default, and under Wine that is a
+    // second window that can sit on top of the game and hide it: Sanitarium ran unseen behind
+    // one. First, because ScummVM's options come before the game's name. Someone who wants the
+    // console says so with --console in the game's own launch arguments.
+    if (/^scummvm\.exe$/i.test(path.basename(resolvedExe)) && !allArgs.some(x => /^--(no-)?console$/.test(x))) {
+        allArgs = ['--no-console', ...allArgs];
+    }
 
     // Whether a translation layer is involved at all decides both the compat environment
     // and, below, whether a game's own shipped wrapper DLLs would be shadowed by the
@@ -2071,6 +2080,63 @@ function applyGogSupportFiles(installPath, appId) {
     }
     if (copied) console.log(`[launch] restored ${copied} GOG support file(s) into ${installPath}`);
     return copied;
+}
+
+// ── The config half of goggame-<id>.script ───────────────────────────────────
+// Some config files GOG ships are incomplete on purpose: the installer adds what only it can
+// know, chiefly where the game went. Sanitarium's sanitarium.ini has no `path`, so ScummVM
+// opened, had nowhere to look for the game, and quit without a word in the log.
+//
+// Applied like the registry values: a key that is there is the player's and is never changed,
+// and a file that is not there is not created, since a config holding one lone key could stand
+// in the way of the one the game writes for itself. A folder the script asks for is made only
+// when a value written here names it (Sanitarium's saves/).
+// ⚠️ Not every folder it asks for: GOG's DOS games list a cloud_saves/, and their DOSBox confs
+// can mount it over the game, so making it would move where a working game keeps its saves.
+// Runs after applyGogSupportFiles, which is what puts these files in place.
+function applyGogScriptIni(installPath, appId) {
+    let script;
+    try { script = JSON.parse(fs.readFileSync(resolvePathCaseInsensitive(path.join(installPath, `goggame-${appId}.script`)), 'utf8')); }
+    catch { return 0; }
+    // Only paths under {app}; the rest name folders inside the prefix.
+    const inApp = p => {
+        const m = String(p || '').replace(/\\/g, '/').match(/^\{app\}\/(.+)$/i);
+        if (!m || m[1].split('/').includes('..')) return '';
+        return resolvePathCaseInsensitive(path.join(installPath, m[1]));
+    };
+    const winPath = host.runtime.toWindowsPath(installPath).replace(/\\+$/, '');
+    const folderKey = p => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    const folders = (script.actions || []).map(a => a.install)
+        .filter(i => i?.action === 'supportData' && i.arguments?.type === 'folder')
+        .map(i => folderKey(i.arguments.target));
+    let written = 0;
+    for (const a of script.actions || []) {
+        const langs = a.languages || ['*'];
+        if (!langs.includes('*') && !langs.some(l => /^en/i.test(l))) continue;
+        const args = a.install?.arguments || {};
+        if (a.install?.action !== 'setIni' || !args.section || !args.keyName) continue;
+        const file = inApp(args.filename);
+        if (!file || !fs.existsSync(file)) continue;
+        // latin1 maps every byte to itself, so whatever the file is encoded in survives.
+        const text = fs.readFileSync(file, 'latin1');
+        const eol = text.includes('\r\n') ? '\r\n' : '\n';
+        const lines = text.split(/\r?\n/);
+        const isHead = l => /^\s*\[.+\]\s*$/.test(l);
+        const head = lines.findIndex(l => isHead(l) && l.trim().slice(1, -1).toLowerCase() === args.section.toLowerCase());
+        const next = head < 0 ? -1 : lines.findIndex((l, i) => i > head && isHead(l));
+        const body = head < 0 ? [] : lines.slice(head + 1, next < 0 ? undefined : next);
+        if (body.some(l => l.split('=')[0].trim().toLowerCase() === args.keyName.toLowerCase() && l.includes('='))) continue;
+        const value = String(args.keyValue ?? '').replace(/\{app\}/gi, winPath);
+        const line = Buffer.from(`${args.keyName}=${value}`, 'utf8').toString('latin1');
+        if (head < 0) lines.push(`[${args.section}]`, line, '');
+        else lines.splice(head + 1, 0, line);
+        fs.writeFileSync(file, lines.join(eol), 'latin1');
+        const dir = folders.includes(folderKey(args.keyValue)) && inApp(args.keyValue);
+        if (dir) fs.mkdirSync(dir, { recursive: true });
+        written++;
+    }
+    if (written) console.log(`[launch] wrote ${written} config value(s) from GOG's install script`);
+    return written;
 }
 
 // GOG ships post-install steps in goggame-<id>.script, registry values, plus config
@@ -3433,7 +3499,7 @@ module.exports = {
     isFalloutLondon, applyFalloutLondonFix,
     isWitcher1EnhancedEdition, applyWitcher1EnhancedEditionFix,
     isRoadRash, applyRoadRashFix, isFallout3, applyFallout3Fix, hostGpuIsIntel,
-    isGogOpenMW, applyOpenMWFix, setOpenMWSettings, gogScriptRegistry, applyGogScriptRegistry,
+    isGogOpenMW, applyOpenMWFix, setOpenMWSettings, gogScriptRegistry, applyGogScriptRegistry, applyGogScriptIni,
     isTheWay, theWayScale, syncTheWayBinds, translateBinds, parsePadbinds, RELAY_LAYOUT, WINDOWS_XBOX,
     findNativeDosbox, dosboxInstallHint, isGogDosGame, applyGogSupportFiles, engineSetting,
     findShippedWrappers,
