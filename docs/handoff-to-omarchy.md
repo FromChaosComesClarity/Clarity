@@ -55,8 +55,10 @@ appends `\DX\...`), `gameID`, `productID`, `gameName`, and from the primary play
 
 **Verified on Nobara** by clicking the launcher from a script (see section 6): DIABLO starts
 `...\Diablo\DX\Diablo.exe` (Blizzard intro), HELLFIRE starts `...\Hellfire\hellfire.exe` (its intro),
-VIDEO SETTINGS starts `...\DX\dxcfg.exe` (GOG's DirectX configuration window). **Not verified on
-Omarchy:** the same three buttons there, and one other GOG game still starting.
+VIDEO SETTINGS starts `...\DX\dxcfg.exe` (GOG's DirectX configuration window). **Verified on
+Omarchy 2026-12-23**, clicking the same way: on 1.34.0's code DIABLO started nothing; on this branch
+DIABLO, HELLFIRE and VIDEO SETTINGS each start their program, a second launch writes no values, and
+Missile Command: Recharged still starts after getting its own.
 
 ## 3. Diablo's menus: everything tried
 
@@ -86,7 +88,7 @@ checks the disc label. Not pursued. Its own `ddraw.dll` gives no window at all, 
 - `0bdbe4c` Write Galaxy's own registry values before a GOG launch
 - the recipe's corrected text, the AppImage choice for shortcuts, and this handoff
 
-No version bump: shipping this as 1.34.1 is Jose's call. If it ships, the release notes are the
+Shipped as 1.34.1 on 2026-12-23; the 1.34.0 post and release notes were corrected the same day. If it ships, the release notes are the
 launcher fix plus the honest Diablo note. Release steps as always: Jose merges, tag, build from the
 tag, glibc no higher than GLIBC_2.34, grep the asar (`gogGalaxyValues`, `_old`). An AppImage of the branch is
 deployed on Nobara (`~/Apps/Clarity`).
