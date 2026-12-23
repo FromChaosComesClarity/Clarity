@@ -411,18 +411,44 @@ const RECIPES = [
         data: 'diablo',
     },
     {
+        id: 'swosunited',
+        title: 'SWOS United',
+        kind: 'Source port',
+        game: 'Sensible World of Soccer',
+        blurb: 'Sensible World of Soccer 96/97 rebuilt from the original: widescreen, gamepads, online play and today\u2019s teams. From the makers of SWOS 2020, and native on Linux.',
+        source: {
+            name: 'GitHub, SWOS-United/SWOS-United',
+            url: 'https://github.com/SWOS-United/SWOS-United/releases/latest',
+            hint: 'On the Releases page, download SWOSU-portable.zip. The one named PortMaster is for handhelds.',
+        },
+        /*
+         * It reads the original game through data its own setup converts, so nothing is linked:
+         * swosdata, the setup's command-line half, makes userdata/assets/ out of the GOG copy and
+         * only reads it. userdata/ is also what makes the copy portable, so settings and saves
+         * stay in this folder. 2026/27 teams are a separate download, made in the game itself.
+         */
+        archive: /^swosu-portable.*\.zip$/i,
+        samples: ['SWOSU-portable.zip'],
+        dirName: 'SWOS United',
+        entry: { exe: /^SWOS\.x86_64$/, platform: 'linux' },
+        data: 'swos',
+        convertData: (exeDir, dataPath) => swosUnitedData(exeDir, dataPath),
+        launchArgs: '--fullscreen=desktop',
+    },
+    {
         id: 'swos2020',
         title: 'SWOS 2020',
         kind: 'Fan game',
         game: '',
-        blurb: 'Sensible World of Soccer rebuilt for modern machines by SWOS United, widescreen, USB controllers and updated team data.',
+        blurb: 'Sensible World of Soccer rebuilt for modern machines. Needs no original game. Its makers have moved on to SWOS United, above.',
         source: {
-            name: 'sensiblesoccer.de, SWOS 2020',
-            url: 'https://sensiblesoccer.de/swos-2020',
-            hint: 'Download the Windows build from the SWOS 2020 page. It is an installer named like swos2020_v7.7_setup.exe. It is unpacked rather than run, so no wizard.',
+            // ⚠️ sensiblesoccer.de/swos-2020 leads to SWOS United's download since December 2026.
+            name: 'no longer offered by its makers',
+            url: '',
+            hint: 'Its makers now offer SWOS United instead. If you still have the SWOS 2020 installer, named like swos2020_v7.7_setup.exe, it installs from here.',
         },
         // Shipped as an NSIS setup.exe, not an archive, see findExtractor.
-        archive: /swos.*\.(zip|7z|rar|exe)$/i,
+        archive: /swos(?!u-).*\.(zip|7z|rar|exe)$/i,
         samples: ['swos2020_v7.7_setup.exe'],
         dirName: 'SWOS 2020',
         // Six executables ship here and most are traps, a DLC manager, a database browser,
@@ -649,6 +675,16 @@ const DATA_SPECS = {
         titles: [/^diablo(\s*\+\s*hellfire)?$/i, /^diablo:? hellfire$/i],
         exclude: [/hd mod|belzebub|diablo\s*(ii|iii|iv|2|3|4)\b|immortal|resurrected/i],
         owned: 'You own Diablo but it is not installed. Install it first and this will find DIABDAT.MPQ automatically.',
+    },
+
+    // The PC game, which SWOS United's setup converts. Both files are read by it, and between them
+    // they are found only in a full install of 96/97.
+    swos: {
+        label: 'Sensible World of Soccer 96/97',
+        mainFile: /^swcpich1\.p16$/i,
+        titles: [/sensible world of soccer/i, /^swos( 96\/97)?$/i],
+        exclude: [/2020|united/i],
+        owned: 'You own Sensible World of Soccer but it is not installed. Install it first and this will find it automatically.',
     },
 
     // Named by file rather than by folder: every storefront nests the IWAD somewhere
@@ -898,6 +934,19 @@ function daggerfallUnityPath(gameDir, file = DFU_SETTINGS) {
     } catch (e) {
         return { ok: false, error: `Installed, but Daggerfall Unity could not be told where the game is: ${e.message}` };
     }
+}
+
+// SWOS United's game data, made from the original by the converter in the download.
+function swosUnitedData(gameDir, original) {
+    const tool = path.join(gameDir, 'swosdata');
+    try { fs.chmodSync(tool, 0o755); } catch {}
+    const out = path.join('userdata', 'assets');
+    const r = spawnSync(tool, ['--dos', original, '--res', '.', '--out', out], { cwd: gameDir, encoding: 'utf8', timeout: 120000 });
+    if (r.status !== 0 || !fs.existsSync(path.join(gameDir, out, 'ASSETS.ini'))) {
+        const why = `${r.stderr || ''}${r.stdout || ''}${r.error ? r.error.message : ''}`.trim().split('\n').pop();
+        return { ok: false, error: `SWOS United could not make its game data from your copy. ${why}` };
+    }
+    return { ok: true, linked: [] };
 }
 
 function selfCheck() {
@@ -1712,8 +1761,8 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
         const spec = DATA_SPECS[recipe.data];
         if (spec && spec.extras) extra = resolveExtra(spec.extras[0], dataRows);
         // Link beside the executable. That is the engine's basedir, which is not always
-        // the top of the archive.
-        linked = linkGameData(recipe.data, data.paths || data.path, path.dirname(exe), extra, { copy: !!dataPath });
+        // the top of the archive. A port that converts the original's data makes its own.
+        linked = recipe.convertData ? recipe.convertData(path.dirname(exe), data.path) : linkGameData(recipe.data, data.paths || data.path, path.dirname(exe), extra, { copy: !!dataPath });
         if (!linked.ok) return { ok: false, error: linked.error };
     }
 
@@ -1770,7 +1819,7 @@ function installFromArchive({ recipeId, archivePath, installRoot, dataRows, data
     // actually unpacked instead of being written into the recipe. Each of these downloads
     // ships exactly one, and if a future one ships more, the first by name is the base
     // game and the others are its addons, which load themselves.
-    let launchArgs = '';
+    let launchArgs = recipe.launchArgs || '';
     if (recipe.entryIwad) {
         let found = [];
         try {
