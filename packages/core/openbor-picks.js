@@ -4,7 +4,7 @@
  * them. The first thirteen are not our taste: the best rated full games on ChronoCrash, the engine's
  * own community, with at least ten ratings and 4.5 stars or better on 2026-12-23, in the order that
  * site ranks them. Demos and templates are left out. The rest are here because they were played in
- * Clarity and liked.
+ * Clarity.
  *
  * Every link is the game's own page, never a file: authors update these, and the page is theirs.
  * TESTED names the ones somebody has really played in Clarity, and what was played. A game that is
