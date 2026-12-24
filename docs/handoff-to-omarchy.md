@@ -94,7 +94,7 @@ cause it again.
 1.35.3 from source at 9d199c7, Plasma 6.8.4 on Wayland, 1024x768 with a taskbar at the bottom, UI scale
 100%. Run on a copy of the library in a home folder of its own, signed in to nothing. **Fixed in
 PR #46**, released in 1.35.4; what follows is 1.35.3. The released
-1.35.4 AppImage has not been checked on this screen yet, only the source. Omarchy
+1.35.4 AppImage was checked on this screen too: all four windows fit and show their close button. Omarchy
 checked the windows on Hyprland, not the dialogs, and not with a real second monitor.
 
 **1. Three windows open with their close button off the screen.** They have no frame, so Plasma adds
@@ -123,6 +123,11 @@ opened the way the app opens them.
 
 **Not checked:** the Installer's own window and its two sign-in windows (it opened nothing in this
 test), the rest of Couch, CRT, the web search popup, and other UI scales.
+
+**Open:** the store and PICO-8 windows have no close button until their page has loaded, because the
+bar is added to the page (`injectTitlebar` on `did-finish-load`, `injectUI` also on `did-navigate`).
+The store's took 8 seconds in one run; PICO-8's was not detected in 22 seconds of polling, then was
+there. Not new in 1.35.4.
 
 **Open:** Electron reports the full 768px height as available here although Plasma has a taskbar, so
 its work area may not subtract panels on Wayland. A vertical panel on a 1024px-wide screen could then
