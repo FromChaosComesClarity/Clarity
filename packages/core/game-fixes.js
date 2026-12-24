@@ -309,6 +309,28 @@ const FIXES = [
         settings: [],
         handledBy: "the finishing steps GOG's installer performs after the copy",
     },
+    {
+        id: 'omikron',
+        title: 'Omikron: The Nomad Soul (GOG)',
+        // Its executable is Runtime.exe, a name anything could have, so the engine knows this
+        // one by its GOG id instead.
+        exe: null,
+        symptom: 'It starts, the Eidos logo is about to play, and the game closes.',
+        why:
+            "GOG's patch.dll plays the films through a picture buffer of its own that is always "
+            + "24-bit RGB, and never says so. Wine's video renderer offers YV12 first, is "
+            + "accepted, and writes past the end of a buffer that was never that shape. Measured "
+            + "on one machine: a page fault at the same address on the first film, every run, on "
+            + "GE-Proton11-5 and on UMU-Proton-10.0-4, with DXVK and with Wine's own Direct3D. "
+            + "patch.dll is now made to refuse the formats it cannot hold, 35 bytes changed in "
+            + "all, so Wine works down its list to RGB24: no fault, all three films play and a "
+            + "new game runs. Turning the video library off also stops the crash, but takes "
+            + "the films with it, the intro included. The original DLL is kept beside the new "
+            + "one, and only the exact file GOG ships is ever changed.",
+        env: {},
+        settings: [],
+        handledBy: "a repair to GOG's patch.dll at launch",
+    },
 ];
 
 // Everything the suite knows how to fix, for the Control Panel and the manual.

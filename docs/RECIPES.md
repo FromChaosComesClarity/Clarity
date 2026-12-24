@@ -12,8 +12,9 @@ Two rules decide what belongs here:
 - **A Recipe is knowledge about one specific game.** If the same fix helps a whole class of
   games, it belongs in the engine instead, and several already live there: the shipped-wrapper
   detection, the working-directory handling, the missing runtimes.
-- **Nothing fires on a guess.** Every Recipe matches on the executable's own filename, so a fix
-  cannot land on a game that merely shares a folder, a title, or a common DLL name.
+- **Nothing fires on a guess.** A Recipe matches on the executable's own filename, or on the
+  store's id for the game where that filename is one anything could have, so a fix cannot land
+  on a game that merely shares a folder, a title, or a common DLL name.
 
 ## Where they live
 
@@ -21,7 +22,7 @@ Two rules decide what belongs here:
 |---|---|
 | The catalogue | `packages/core/game-fixes.js` |
 | Applied at launch | `packages/core/installer-engine.js`, in `launchGame` |
-| Bigger per-game repairs | `packages/core/installer-engine.js` (Fallout: London, New California) |
+| Bigger per-game repairs | `packages/core/installer-engine.js` (Fallout: London, New California, Omikron) |
 | Install-time recipes | `packages/core/custom-installers.js` |
 | The public list | `fixes.html` on the site |
 
@@ -82,3 +83,19 @@ the game's own `game_dbg.log`. Measured on one machine, same prefix, same Proton
 on, still black and still stuck after five minutes with the log frozen on one line; intro off,
 main menu in about seventy seconds and the game running. So the Recipe carries one `settings`
 entry turning the intro off, and `Config.gm` keeps every other line it had.
+
+## Worked example: Omikron: The Nomad Soul
+
+The one Recipe that changes a program file, and why nothing smaller would do.
+
+GOG's `patch.dll` plays the game's three films by giving DirectShow's VMR9 renderer a buffer it
+allocates itself, always 24-bit RGB. Wine's renderer offers YV12 first, `patch.dll` accepts
+without looking, and the copy runs off the end of the buffer: a page fault on the Eidos logo,
+every run, on two Proton builds and with either Direct3D. `WINEDLLOVERRIDES=quartz=d` stops the
+crash by skipping every film, the intro included, so it was measured and turned down.
+
+Wine moves to the next format whenever an allocator refuses one, and RGB24 is on its list. So
+`applyOmikronFix` changes 35 bytes to make `patch.dll` refuse everything else. The rules for a
+repair like this: known by checksum, so no other build is ever touched; the original kept beside
+it as `patch.dll.original`; written aside and renamed. If GOG's files are put back by a repair,
+the next launch does it again.
