@@ -92,8 +92,9 @@ cause it again.
 ## Lenovo: Clarity's windows at 1024x768 (2026-12-24)
 
 1.35.3 from source at 9d199c7, Plasma 6.8.4 on Wayland, 1024x768 with a taskbar at the bottom, UI scale
-100%. Run on a copy of the library in a home folder of its own, signed in to nothing. **Nothing is
-fixed yet:** these windows are shared by all three machines, so the changes need agreeing first.
+100%. Run on a copy of the library in a home folder of its own, signed in to nothing. **Fixed in draft
+PR #46** (`fix/windows-fit-small-screens`), not merged; what follows is 1.35.3 as released. Omarchy
+checked the windows on Hyprland, not the dialogs, and not with a real second monitor.
 
 **1. Three windows open with their close button off the screen.** They have no frame, so Plasma adds
 no title bar to fall back on, and they ask for a fixed size that nothing limits to the screen:
@@ -121,6 +122,13 @@ opened the way the app opens them.
 
 **Not checked:** the Installer's own window and its two sign-in windows (it opened nothing in this
 test), the rest of Couch, CRT, the web search popup, and other UI scales.
+
+**Open:** Electron reports the full 768px height as available here although Plasma has a taskbar, so
+its work area may not subtract panels on Wayland. A vertical panel on a 1024px-wide screen could then
+still push a close button off the screen, with the fix too. Not measured with such a panel.
+
+**Open:** with a virtual 640x480 screen added on Omarchy, Clarity's manual opened at 1112x822 before
+the fix and 812x1052 after, in one run. Probably Hyprland applying its float rule late; not repeated.
 
 ## Rules that still hold
 
