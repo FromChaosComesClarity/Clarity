@@ -23,6 +23,7 @@
 
 const path = require('path');
 const fs   = require('fs');
+const crypto = require('crypto');
 const os   = require('os');
 const { spawn } = require('child_process');
 const Database = require('better-sqlite3');
@@ -1420,6 +1421,12 @@ async function launchGame(gameId, opts = {}) {
         catch (e) { console.error('[launch] New California fix failed:', e.message); }
     }
 
+    // Per-game fix (see applyOmikronFix).
+    if (isOmikron(game) && installPath) {
+        try { applyOmikronFix(installPath, prefix); }
+        catch (e) { console.error('[launch] Omikron fix failed:', e.message); }
+    }
+
     // Per-game fix (see applyFalloutLondonFix). Same reason and the same place as above.
     if (isFalloutLondon(game) && installPath) {
         try { applyFalloutLondonFix(installPath, prefix); }
@@ -1763,6 +1770,64 @@ function applyFalloutLondonFix(installPath, prefix) {
         if (seedLooseFileSettings(support, path.join(userDir, 'Documents', 'My Games', 'Fallout4'))) seeded++;
     }
     if (seeded) console.log(`[launch] Fallout: London, restored ${seeded} file(s) GOG's installer would have written`);
+}
+
+// ── Per-game fix: Omikron: The Nomad Soul (GOG 1207659190) ───────────────────
+// GOG's patch.dll plays the game's three films by handing DirectShow's VMR9 renderer a
+// picture buffer of its own, and that buffer is always 24-bit RGB: 3 bytes a pixel, whatever
+// was asked for. Windows' renderer copes. Wine's offers YV12 first, is told yes, and then
+// copies planar video into the wrong shape of buffer until it runs off the end, so the game
+// dies on the Eidos logo.
+//
+// Wine tries its formats in turn, YV12, YUY2, UYVY, RGB24, and moves on whenever the
+// allocator refuses one. So the whole repair is to make patch.dll's InitializeDevice refuse
+// what it cannot hold: a jump at its entry to 29 bytes in the empty space after its code,
+// which return E_FAIL unless the format asked for is D3DFMT_R8G8B8. RGB24 then arrives in a
+// buffer that was RGB24 all along. No override does this: quartz=d also stops the crash, by
+// losing all three films, the 107 second intro among them.
+//
+// ⚠️ Only the exact file GOG ships is touched, known by its checksum, and the original stays
+// beside it. Any other build of patch.dll is left as it is.
+const OMIKRON_APP_ID = '1207659190';
+const OMIKRON_DLL_SHA256 = '94e71a3c09e1c3d79b8b84217437dc1e66b36d31c913c15bc2b50c4de8a93d7c';
+const OMIKRON_PATCHES = [
+    // InitializeDevice, just past its prologue: mov eax, fs:[0]  →  jmp to the check
+    [0x2f83, 'e908e4000090'],
+    // mov eax,[ebp+10h]; cmp [eax+0Ch],14h; jne refuse; mov eax,fs:[0]; jmp back;
+    // refuse: mov eax,E_FAIL; pop ebp; ret 10h
+    [0x11390, '8b451083780c14750b64a100000000e9e51bffffb8054000805dc21000'],
+];
+
+function isOmikron(game) {
+    return (game?.store || '').toLowerCase() === 'gog' && String(game?.app_id) === OMIKRON_APP_ID;
+}
+
+function applyOmikronFix(installPath, prefix) {
+    const dll = resolvePathCaseInsensitive(path.join(installPath, 'patch.dll'));
+    if (fs.existsSync(dll)) {
+        const bytes = fs.readFileSync(dll);
+        if (crypto.createHash('sha256').update(bytes).digest('hex') === OMIKRON_DLL_SHA256) {
+            fs.copyFileSync(dll, `${dll}.original`);
+            for (const [at, hex] of OMIKRON_PATCHES) Buffer.from(hex, 'hex').copy(bytes, at);
+            // Written aside and renamed, so an interrupted write cannot leave half a DLL.
+            fs.writeFileSync(`${dll}.new`, bytes);
+            fs.renameSync(`${dll}.new`, dll);
+            console.log('[launch] Omikron: patch.dll now takes only the picture format it can hold');
+        }
+    }
+
+    // The one file GOG's installer puts in the prefix. It turns InventoryFix off, which
+    // patch.dll otherwise defaults to on.
+    const src = path.join(installPath, 'gog-support', OMIKRON_APP_ID, 'userappdata', 'config.ini');
+    if (!fs.existsSync(src)) return;
+    for (const userDir of prefixUserDirs(prefix)) {
+        const dst = path.join(userDir, 'AppData', 'Roaming', 'GOG', 'Nomad', 'Config.ini');
+        if (fs.existsSync(resolvePathCaseInsensitive(dst))) continue;
+        fs.mkdirSync(path.dirname(dst), { recursive: true });
+        fs.copyFileSync(src, dst);
+        fs.chmodSync(dst, 0o644);
+        console.log("[launch] Omikron: restored the settings file GOG's installer would have written");
+    }
 }
 
 // ── Per-game fix: Fallout: New California (GOG 1168267909) ───────────────────
@@ -3481,6 +3546,7 @@ function recipeFor(game) {
         return f ? { id: f.id, title: f.title, handledBy: f.handledBy || 'per-game fix' } : null;
     };
     if (isFalloutLondon(game))           return byId('falloutlondon');
+    if (isOmikron(game))                 return byId('omikron');
     if (isFalloutNewCalifornia(game))    return byId('falloutnewcalifornia');
     if (isWitcher1EnhancedEdition(game)) return byId('witcher1ee');
     if (isRoadRash(game))                return byId('roadrash');
@@ -3504,7 +3570,7 @@ module.exports = {
     getDiskSpace, gogInstallInfo, epicInstallInfo, epicListUpdates, syncOwnedLibrary, cancelActiveInstall, pauseActiveInstall,
     gogListDlcs, gogInstalledDlcs,
     gogExchangeCode, gogStatus, gogLogout, epicAuthCode, epicStatus,
-    isFalloutLondon, applyFalloutLondonFix,
+    isFalloutLondon, applyFalloutLondonFix, isOmikron, applyOmikronFix,
     isWitcher1EnhancedEdition, applyWitcher1EnhancedEditionFix,
     isRoadRash, applyRoadRashFix, isFallout3, applyFallout3Fix, hostGpuIsIntel,
     isGogOpenMW, applyOpenMWFix, setOpenMWSettings, gogScriptRegistry, applyGogScriptRegistry, applyGogScriptIni,
