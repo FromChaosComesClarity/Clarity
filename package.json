@@ -1,6 +1,6 @@
 {
   "name": "clarity",
-  "version": "1.35.3",
+  "version": "1.35.4",
   "description": "Clarity, unified suite (Manager + Installer + Couch in one AppImage)",
   "main": "main.js",
   "desktopName": "clarity.desktop",
