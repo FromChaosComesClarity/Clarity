@@ -25,8 +25,8 @@ Vulkan 1.4 it takes the modern path (DXVK), where Nobara's HD 4600 takes OpenGL.
 - An Xbox Wireless Controller.
 - umu-launcher 1.4.4, gamescope 3.17.0, Steam, `gh` signed in. Proton is **GE-Proton11-19** and
   Experimental; Omarchy tests on GE-Proton11-5, so note the build in every result.
-- Clarity 1.35.3 is installed as `~/Apps/Clarity.AppImage`. No clone and no node yet: Jose decides
-  that there. ⚠️ `scripts/deploy-appimage.mjs` does not know `~/Apps`, only `~/Apps/Clarity`, and
+- Clarity 1.35.3 is installed as `~/Apps/Clarity.AppImage`. The clone is `~/Work/Clarity`, with node
+  24.22.3 and the dependencies installed; no build made there yet. ⚠️ `scripts/deploy-appimage.mjs` does not know `~/Apps`, only `~/Apps/Clarity`, and
   would put a build in `~/Games/Clarity` instead. Build with `CLARITY_DEPLOY_DIR=~/Apps npm run dist`.
 
 ## Start here
@@ -72,8 +72,8 @@ New from today, since Nobara and Lenovo both push to `nobara`:
   Wine moves on to that. Exact checksum only; the original stays as `patch.dll.original`. It also
   restores the `Config.ini` GOG's installer writes. The reasoning is in `docs/RECIPES.md`.
 - Matched on the GOG id, because the executable is only called `Runtime.exe`.
-- Tested on Omarchy only: all three films to the end, and 3.5 minutes of a new game; Jose then played
-  it. Saving, fights, the inventory and the later game are unchecked.
+- Tested on Omarchy: all three films to the end, and 3.5 minutes of a new game; Jose then played it.
+  Played on Lenovo too (see "What to test"). Saving, fights, the inventory and the later game are unchecked.
 
 ### 1.35.2
 
@@ -134,12 +134,17 @@ The original game, which GOG renamed; not Sanitarium Enhanced (December 2026), w
 | Check | Nobara | Lenovo |
 |---|---|---|
 | 1.35.3 installs and opens the library | to do | running; library not checked |
-| **Omikron** (GOG): films, a new game, walking around | to do | to do **first**, it is installed there |
+| **Omikron** (GOG): films, a new game, walking around | to do | works, see below |
 | **Sanitarium (Legacy)**, **SWOS United** | done on 1.35.1 | not installed there |
 | Other recipes already installed: Arcanum, RC Cars, Resident Evil 2, Fallout 3, The Witcher EE | | to do |
 | **OpenBOR**: speed, sound, a controller, fullscreen on Plasma | done, Streets of Rage X | to do |
 | Taskbar keeps Clarity's icon after adding a game shortcut | done | to do |
 | KDE screen picker, with OpenBOR and SWOS United | needs a second monitor | possible, once Jose turns the laptop panel on |
+
+**Omikron on Lenovo, 2026-12-24:** Jose played it and says it is "running perfectly". 1.35.3 AppImage,
+RADV on Mesa 26.3.2, GE-Proton11-19, 1024x768. The original DLL is kept beside the patched one, and both
+hold the expected bytes. The three films were not confirmed one by one; saving, fights, the inventory
+and the later game are still unchecked.
 
 Only what is in the library there: nothing needs buying or downloading for this.
 
