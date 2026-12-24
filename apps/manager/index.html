@@ -322,7 +322,11 @@
     /* Modals have to fit the window they open in, or their buttons end up off-screen, which
        is exactly how the Control Panel's own settings button became unclickable. */
     .short .modal-box, .short #modal-tools > div, .short #modal-welcome > div,
-    .short #modal-themes > div, .short #modal-connect > div { max-height: 92vh !important; }/* ── Responsive shell ───────────────────────────────────────────────────────
+    .short #modal-themes > div, .short #modal-connect > div { max-height: 92vh !important; }
+    /* ⚠️ .modal-box is content-box: its 30px padding and 2px border come on top of that 92vh, which
+       is taller than any window under 800px. Take them off the height; border-box would also make
+       every fixed-width dialog 64px narrower. The ones left out have no such padding. */
+    .short .modal-box:not(.rp-box):not([style*="padding:0"]):not([style*="padding: 15px"]) { max-height: calc(92vh - 64px) !important; }/* ── Responsive shell ───────────────────────────────────────────────────────
        A tiling WM makes a narrow window the normal case rather than the exception: half a
        1440px screen is 720px, and a third is 480px. These breakpoints are driven by a
        ResizeObserver on the shell rather than media queries, because what matters is the
