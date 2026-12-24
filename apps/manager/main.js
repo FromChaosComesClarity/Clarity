@@ -128,6 +128,24 @@ function pickDisplay(saved) {
         d.workArea.width * d.workArea.height > best.workArea.width * best.workArea.height ? d : best);
 }
 
+// The smallest window Clarity is usable in, and with it the smallest work area worth believing:
+// anything below this is a side panel mistaken for the whole desk (see pickDisplay).
+const MIN_W = 1024, MIN_H = 700;
+const trustWorkArea = (wa) => wa.width >= MIN_W && wa.height >= MIN_H;
+
+// The size for a secondary window: what it asks for, or less when the screen is smaller.
+// ⚠️ Most of these are frameless, so their only close button is the one they draw at their own
+// right edge. Opened wider than the screen, they had no visible way to be closed (1024x768).
+// Size only, never a position: placing the window is the compositor's business.
+function fitToScreen(width, height) {
+    const wa = pickDisplay(getSavedBounds()).workArea;
+    if (!trustWorkArea(wa)) return { width, height };
+    return {
+        width:  Math.min(width,  Math.max(wa.width  - 40, MIN_W)),
+        height: Math.min(height, Math.max(wa.height - 40, MIN_H)),
+    };
+}
+
 function createWindow () {
     const saved = getSavedBounds();
     // Clamp to the display's work area so it never opens larger than the screen (e.g. 1080p with
@@ -139,11 +157,10 @@ function createWindow () {
     // are looking at a side panel it mistook for the whole desk, not a genuinely tiny screen.
     // In that case don't clamp at all, an oversized window the user can resize beats a
     // miniscule one they can't read, and a restored size was one this machine already had.
-    const MIN_W = 1024, MIN_H = 700;
-    const trustWorkArea = wa.width >= MIN_W && wa.height >= MIN_H;
+    const trusted = trustWorkArea(wa);
     const wantW = saved?.width  || 1360, wantH = saved?.height || 900;
-    const width  = trustWorkArea ? Math.max(Math.min(wantW, wa.width  - 40), MIN_W) : wantW;
-    const height = trustWorkArea ? Math.max(Math.min(wantH, wa.height - 40), MIN_H) : wantH;
+    const width  = trusted ? Math.max(Math.min(wantW, wa.width  - 40), MIN_W) : wantW;
+    const height = trusted ? Math.max(Math.min(wantH, wa.height - 40), MIN_H) : wantH;
     let x = saved?.x, y = saved?.y;
     const onScreen = x != null && y != null && x >= wa.x && y >= wa.y &&
                      x + width <= wa.x + wa.width && y + height <= wa.y + wa.height;
@@ -3735,7 +3752,7 @@ ipcMain.handle('open-manual-viewer', (event, opts = {}) => {
     const parent = BrowserWindow.fromWebContents(event.sender);
     const pb = parent ? parent.getBounds() : { x: 80, y: 60, width: 1200, height: 900 };
     gameManualWin = new BrowserWindow({
-        width: 860, height: 980,
+        ...fitToScreen(860, 980),
         x: (pb.x || 0) + 60, y: Math.max(0, (pb.y || 0) + 30),
         frame: false,
         backgroundColor: (opts.theme && opts.theme.bg) || '#141414',
@@ -4280,7 +4297,7 @@ ipcMain.handle('set-couch-autostart', (_, enabled) => {
 let manualWin = null;
 ipcMain.on('open-manual', () => {
     if (manualWin && !manualWin.isDestroyed()) { manualWin.focus(); return; }
-    manualWin = new BrowserWindow({ width: 1100, height: 800, minWidth: 800, minHeight: 500, frame: false, backgroundColor: '#2C1E16',
+    manualWin = new BrowserWindow({ ...fitToScreen(1100, 800), minWidth: 800, minHeight: 500, frame: false, backgroundColor: '#2C1E16',
         webPreferences: { contextIsolation: true, nodeIntegration: false } });
     manualWin.loadFile(path.join(__dirname, 'manual.html'));
     manualWin.setMenu(null);
@@ -5229,7 +5246,7 @@ ipcMain.handle('launch-pico8-bbs', (e, accent = '#ff77a8') => {
     if (_bbsWin && !_bbsWin.isDestroyed()) { _bbsWin.focus(); return; }
 
     _bbsWin = new BrowserWindow({
-        width: 1280, height: 860,
+        ...fitToScreen(1280, 860),
         frame: false,
         webPreferences: {
             partition: 'persist:pico8bbs',
@@ -5502,7 +5519,7 @@ ipcMain.handle('open-store-browser', (e, store, colors) => {
     const { bg, bgMenu, accent, textDim, borderSolid } = colors;
 
     const win = new BrowserWindow({
-        width: 1400, height: 900, frame: false,
+        ...fitToScreen(1400, 900), frame: false,
         webPreferences: { partition: `persist:store-${store}` }
     });
     _storeWins[store] = win;
