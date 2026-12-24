@@ -93,7 +93,8 @@ cause it again.
 
 1.35.3 from source at 9d199c7, Plasma 6.8.4 on Wayland, 1024x768 with a taskbar at the bottom, UI scale
 100%. Run on a copy of the library in a home folder of its own, signed in to nothing. **Fixed in
-PR #46**, merged into `main` (c08b8b0) and not released yet; what follows is 1.35.3 as released. Omarchy
+PR #46**, released in 1.35.4; what follows is 1.35.3. The released
+1.35.4 AppImage has not been checked on this screen yet, only the source. Omarchy
 checked the windows on Hyprland, not the dialogs, and not with a real second monitor.
 
 **1. Three windows open with their close button off the screen.** They have no frame, so Plasma adds
