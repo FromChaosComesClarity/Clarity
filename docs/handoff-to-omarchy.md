@@ -89,6 +89,39 @@ cause it again.
 - SWOS United's 2026/27 teams add-on, apt support for the Gaming Setup card, Fallout 3 on an Intel
   plus NVIDIA laptop.
 
+## Lenovo: Clarity's windows at 1024x768 (2026-12-24)
+
+1.35.3 from source at 9d199c7, Plasma 6.8.4 on Wayland, 1024x768 with a taskbar at the bottom, UI scale
+100%. Run on a copy of the library in a home folder of its own, signed in to nothing. **Nothing is
+fixed yet:** these windows are shared by all three machines, so the changes need agreeing first.
+
+**1. Three windows open with their close button off the screen.** They have no frame, so Plasma adds
+no title bar to fall back on, and they ask for a fixed size that nothing limits to the screen:
+
+| Window | Opens at | In `apps/manager/main.js` |
+|---|---|---|
+| Clarity's manual | 1100x800 | `open-manual` |
+| PICO-8 BBS | 1280x860 | `launch-pico8-bbs` |
+| Store browser (tried with GOG) | 1400x900 | `open-store-browser` |
+
+Their right-hand side is cut off as well, text included. Any screen narrower than those widths should
+do the same. The main window already limits itself in `createWindow()`; these could share that.
+
+**2. The game manual (PDF) viewer** opens at 860x980: its buttons are on screen, its bottom is not,
+the end of the scrollbar included.
+
+**3. Full-height dialogs are about 3px too tall at each end.** `.short .modal-box` allows `92vh`, and
+30px of padding and a 2px border go on top, so any window under 800px tall overflows. Seen in About,
+Compatibility and the home settings. Only the border is lost; every button can be reached.
+
+**Fits:** the main window, a game's page, the other dialogs, the GOG and Epic sign-in windows,
+"Log in to GOG", and Couch's first start screen. Most dialogs were measured without their real
+content; Ports & mods, hidden games, storage, genres, the palette, home settings and new playlist were
+opened the way the app opens them.
+
+**Not checked:** the Installer's own window and its two sign-in windows (it opened nothing in this
+test), the rest of Couch, CRT, the web search popup, and other UI scales.
+
 ## Rules that still hold
 
 - Work on `nobara`, open PRs to `main`. Jose merges, or tells you to. Never push to `main` or
