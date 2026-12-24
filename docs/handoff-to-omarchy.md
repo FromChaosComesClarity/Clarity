@@ -92,8 +92,8 @@ cause it again.
 ## Lenovo: Clarity's windows at 1024x768 (2026-12-24)
 
 1.35.3 from source at 9d199c7, Plasma 6.8.4 on Wayland, 1024x768 with a taskbar at the bottom, UI scale
-100%. Run on a copy of the library in a home folder of its own, signed in to nothing. **Fixed in draft
-PR #46** (`fix/windows-fit-small-screens`), not merged; what follows is 1.35.3 as released. Omarchy
+100%. Run on a copy of the library in a home folder of its own, signed in to nothing. **Fixed in
+PR #46**, merged into `main` (c08b8b0) and not released yet; what follows is 1.35.3 as released. Omarchy
 checked the windows on Hyprland, not the dialogs, and not with a real second monitor.
 
 **1. Three windows open with their close button off the screen.** They have no frame, so Plasma adds
